@@ -10,7 +10,9 @@ import {
   subscribeAuthToken,
 } from '../src/shared/api/auth-token';
 import { parseUser, parseToken, api } from '../src/shared/api/gateway';
+import { errorMessage } from '../src/shared/api/errors';
 import { normalizeApiBaseUrl } from '../config/env';
+import { loginErrorMessage } from '../src/features/auth/login-error';
 import { validateCredentials } from '../src/features/auth/validation';
 
 type Callbacks = {
@@ -65,8 +67,17 @@ describe('configuration and contracts', () => {
     expect(() => parseToken({ access_token: '', token_type: 'bearer' })).toThrow();
     expect(() => parseToken({ access_token: 'a', token_type: 'cookie' })).toThrow();
   });
+  it('matches backend blank checks without trimming existing account names', () => {
+    for (const separator of '\u001c\u001d\u001e\u001f\u0085') {
+      expect(validateCredentials(' ' + separator, 'x').username).toBeDefined();
+    }
+    expect(validateCredentials('\ufeff', 'x')).toEqual({});
+  });
   it('checks byte limits without changing usernames', () => {
     expect(validateCredentials(' user ', '中'.repeat(24))).toEqual({});
+    expect(validateCredentials(' \t\u3000', 'valid-password').username).toBeDefined();
+    expect(validateCredentials('a'.repeat(49) + ' ', 'valid-password')).toEqual({});
+    expect(validateCredentials('a'.repeat(50) + ' ', 'valid-password').username).toBeDefined();
     expect(validateCredentials('user', '中'.repeat(25)).password).toBeDefined();
     expect(validateCredentials('user', '😀'.repeat(18))).toEqual({});
     expect(validateCredentials('user', '😀'.repeat(19)).password).toBeDefined();
@@ -94,13 +105,36 @@ describe('request and session isolation', () => {
     });
     await expect(promise).resolves.toEqual({ id: 2, username: 'u' });
   });
+  it.each([
+    { status: 401, code: 40101, message: '用户名或密码错误' },
+    { status: 429, code: 42901, message: '登录失败次数过多，请稍后再试' },
+    { status: 503, code: 50301, message: '服务暂时不可用，请稍后重试' },
+  ])(
+    'explains login error $code without invalidating a session',
+    async ({ status, code, message }) => {
+      saveAuthToken('current');
+      const handler = vi.fn();
+      setUnauthorizedHandler(handler);
+      const promise = api.login({ username: 'alice', password: 'wrong-password' });
+      expect(callbacks.header.Authorization).toBeUndefined();
+      callbacks.success({
+        statusCode: status,
+        data: { code, message: 'Raw server message', data: null },
+      });
+      await expect(promise).rejects.toMatchObject({ kind: 'http', status, code });
+      await expect(promise.catch(loginErrorMessage)).resolves.toBe(message);
+      expect(getAuthToken()).toBe('current');
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
   it('clears only the matching session on 401', async () => {
     saveAuthToken('old');
     const handler = vi.fn();
     setUnauthorizedHandler(handler);
     const promise = api.me();
-    callbacks.success({ statusCode: 401, data: null });
+    callbacks.success({ statusCode: 401, data: { code: 40102, message: 'Revoked', data: null } });
     await expect(promise).rejects.toMatchObject({ kind: 'http', status: 401 });
+    await expect(promise.catch(errorMessage)).resolves.toBe('登录已失效，请重新登录');
     expect(getAuthToken()).toBeNull();
     expect(handler).toHaveBeenCalledOnce();
   });

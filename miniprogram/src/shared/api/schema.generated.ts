@@ -171,6 +171,21 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** LoginLockedResponse */
+        LoginLockedResponse: {
+            /**
+             * Code
+             * @constant
+             */
+            code: 42901;
+            /** Data */
+            data: null;
+            /**
+             * Message
+             * @example Too many login failures, please try again later
+             */
+            message: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -194,6 +209,21 @@ export interface components {
              * @default bearer
              */
             token_type: string;
+        };
+        /** UsernameAlreadyExistsResponse */
+        UsernameAlreadyExistsResponse: {
+            /**
+             * Code
+             * @constant
+             */
+            code: 40001;
+            /** Data */
+            data: null;
+            /**
+             * Message
+             * @example Username already exists
+             */
+            message: string;
         };
         /** ValidationIssue */
         ValidationIssue: {
@@ -251,6 +281,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_list_ValidationIssue__"];
+                };
+            };
+            /** @description Too many login failures, please try again later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginLockedResponse"];
                 };
             };
             /** @description Authentication dependency unavailable */
@@ -378,6 +417,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CurrentUserResponse_"];
+                };
+            };
+            /** @description Username already exists */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsernameAlreadyExistsResponse"];
                 };
             };
             /** @description Invalid or revoked credentials */

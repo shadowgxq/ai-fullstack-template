@@ -18,6 +18,7 @@ import {
 import { useAuthStore } from '../../model/auth.store';
 import type { AuthSession, EmailCodeScene, GoogleLoginInput } from '../../model/auth.types';
 import {
+  isBlankUsername,
   validateEmail,
   validateEmailCode,
   validateNewPassword,
@@ -550,7 +551,7 @@ export function AuthForm({ onAuthenticated, className }: AuthFormProps) {
           <Button
             type="submit"
             loading={passwordLogin.isPending}
-            disabled={!username.trim() || !password}
+            disabled={isBlankUsername(username) || !password}
           >
             {t('auth.login')}
           </Button>
@@ -612,7 +613,7 @@ export function AuthForm({ onAuthenticated, className }: AuthFormProps) {
             type="submit"
             loading={register.isPending}
             disabled={
-              !username.trim() ||
+              isBlankUsername(username) ||
               (authCapabilities.emailCode && (!email.trim() || !code.trim())) ||
               !password ||
               !confirmPassword

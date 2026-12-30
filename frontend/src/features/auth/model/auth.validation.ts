@@ -31,6 +31,13 @@ export function validatePasswordConfirmation(
   return password === confirmation ? null : 'PASSWORD_MISMATCH';
 }
 
+export function isBlankUsername(username: string): boolean {
+  // 与后端 str.strip() 一致。除 Unicode 空白外还包含四个 ASCII 分隔符，保留 U+FEFF。
+  return [...username].every(
+    (char) => /\p{White_Space}/u.test(char) || (char >= '\u001c' && char <= '\u001f'),
+  );
+}
+
 export function validateUsername(username: string): AuthErrorCode | null {
-  return username.trim().length > 0 && [...username].length <= 50 ? null : 'USERNAME_INVALID';
+  return !isBlankUsername(username) && [...username].length <= 50 ? null : 'USERNAME_INVALID';
 }

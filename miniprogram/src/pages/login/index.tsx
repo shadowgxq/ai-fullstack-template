@@ -3,8 +3,8 @@ import Taro from '@tarojs/taro';
 import { useMutation } from '@tanstack/react-query';
 import { api, type Credentials } from '../../shared/api/gateway';
 import { saveAuthToken } from '../../shared/api/auth-token';
-import { errorMessage } from '../../shared/api/errors';
 import { queryClient } from '../../shared/query/client';
+import { loginErrorMessage } from '../../features/auth/login-error';
 import { validateCredentials } from '../../features/auth/validation';
 import { PageShell, Card, Stack, Title, Body, Field, Button, Notice } from '../../shared/ui';
 
@@ -57,7 +57,7 @@ export default function LoginPage() {
             error={errors.password}
             disabled={login.isPending}
           />
-          {login.isError ? <Notice tone="error">{errorMessage(login.error)}</Notice> : null}
+          {login.isError ? <Notice tone="error">{loginErrorMessage(login.error)}</Notice> : null}
           {!__API_BASE_URL__ ? <Notice>尚未配置后端地址。</Notice> : null}
           <Button loading={login.isPending} disabled={!__API_BASE_URL__} onClick={submit}>
             登录

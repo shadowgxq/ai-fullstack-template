@@ -1,9 +1,12 @@
 # Manager 项目接入
 
-本项目复用全局安装的 `MANAGER-WORKFLOW.md` 与八个 Manager Skills，由当前会话协调执行与维护进度。执行与审查是两个职责；独立且写入范围不冲突的实现可并行，默认由一个独立只读 Reviewer 审查实际 diff 与检查证据，用户明确 `review=off` 时可省略。不需要角色配置、模型路由或自定义执行控制器。
+从[当前计划](plan.yaml)定位需求、输入、依赖与批次，再到[活动 Change](../openspec/changes/) 查具体设计、任务和验证记录。模板保留空计划，使用方从[产品需求](../docs/product/README.md)开始安排交付。
 
-项目只维护计划、任务与执行证据，不保存通用 Skill 副本或安装摘要。全局 Skill 的实际读取路径、OpenSpec CLI 和业务检查入口见 [工具说明](../docs/engineering/workflow/tooling.md)。
+| 要做的事 | 读取位置 |
+|---|---|
+| 建立或修订计划 | [技术方案](../docs/architecture/README.md#业务技术方案)、[跨端契约](../docs/contracts/README.md)、[计划格式与检查](../docs/engineering/workflow/tooling.md#计划与检查入口) |
+| 执行、审查和更新进度 | [交付分工](../docs/engineering/workflow/delivery.md#一个需求一个跨端交付单元)与[验证要求](../docs/engineering/workflow/delivery.md#验证与同步) |
+| 安装 Manager 或核对 OpenSpec 版本 | [工具入口](../docs/engineering/workflow/tooling.md) |
+| 处理已完成的 Change 和历史记录 | [归档与剪枝](../docs/engineering/workflow/tooling.md#显式归档与剪枝) |
 
-`plan.yaml`、已有 progress、任务、runtime 证据与 archive 保留原有内容，不因工具版本变化自动迁移或重新验收。新计划与实质修订使用全局 `manager-plan-from-doc/references/plan-format.md` 定义的当前格式及只读结构检查；旧计划不参与 docs/CI 的 Manager 版本门禁。
-
-恢复任务时只读取授权范围内的计划、任务与实际实现，复用仍有效的检查结果。状态由一个协调会话维护，实现 subagent 不改共享进度；不能通过清空 runtime、改写历史或虚构人工反馈宣称完成。项目业务来源仍为 `docs/product`、`docs/architecture`、`docs/contracts`。
+恢复任务时，只读取授权范围内的计划、进度、任务、执行证据和当前实现。复用仍然有效的验证结果，由协调会话核实后更新共享进度。保留原有 `runtime` 与归档记录，工具升级不会自动迁移计划或改变验收结论。

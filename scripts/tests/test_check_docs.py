@@ -21,6 +21,82 @@ class DocumentationChecks(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertIn("missing.md", errors[0])
 
+    def test_issue_index_and_archive_links_survive_moving_the_body(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / "repairs"
+            folder.mkdir()
+            issues = folder / "issues.md"
+            archive = folder / "issues.archive.md"
+            index = "## 问题索引\n| ID | 问题 |\n|---|---|\n| [ISS-007](#iss-007) | A |\n"
+            title = "### ISS-007\n"
+            body = title + "![证据](images/screen.png)\n"
+            current = index + "## 当前问题\n" + body
+            issues.write_text(current)
+            self.assertIn("images/screen.png", "\n".join(module.link_errors(root, issues)))
+            (folder / "images").mkdir()
+            (folder / "images/screen.png").touch()
+            self.assertEqual(module.link_errors(root, issues), [])
+
+            archive.write_text(body)
+            archived = index + "## 已归档问题\n" + title + "[记录](issues.archive.md#iss-007)\n"
+            issues.write_text(archived)
+            self.assertIn(archive, module.active_files(root))
+            self.assertEqual(module.link_errors(root, issues), [])
+            self.assertEqual(module.link_errors(root, archive), [])
+
+            for stale in ("## 已归档问题\n", current):
+                issues.write_text(stale)
+                self.assertIn("ISS-007", "\n".join(module.link_errors(root, issues)))
+            archive.write_text("")
+            self.assertEqual(module.link_errors(root, issues), [])
+
+            issues.write_text(archived)
+            for fence in ("```", "~~~"):
+                with self.subTest(fence=fence):
+                    archive.write_text(f"### ISS-008\n{fence}md\n### ISS-007\n{fence}\n")
+                    self.assertIn(
+                        "issues.archive.md#iss-007", "\n".join(module.link_errors(root, issues))
+                    )
+            issues.write_text(current + title)
+            self.assertIn("#iss-007", "\n".join(module.link_errors(root, issues)))
+
+    def test_issue_index_and_archive_redirect_keep_the_same_id(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / "repairs"
+            folder.mkdir()
+            issues = folder / "issues.md"
+            (folder / "issues.archive.md").write_text("### ISS-001\n### ISS-002\n")
+            redirect = "[记录](./issues.archive.md#iss-001)"
+            text = (
+                "## 问题索引\n| ID | 问题 |\n|---|---|\n"
+                "| [ISS-001](#iss-001) | A |\n| [ISS-002](#iss-002) | B |\n"
+                "| [ISS-003](#iss-003) | C |\n"
+                "## 当前问题\n### ISS-003\n[关联问题](#iss-001)\n[参考](issues.archive.md#iss-002)\n"
+                f"## 已归档问题\n### ISS-001\n{redirect}\n"
+                "### ISS-002\n[记录](issues.archive.md#iss-002)\n"
+            )
+            issues.write_text(text)
+            self.assertEqual(module.link_errors(root, issues), [])
+            issues.write_text(text.replace("[ISS-001]", "[`ISS-001`]"))
+            self.assertEqual(module.link_errors(root, issues), [])
+            for original, wrong in (
+                ("[ISS-001](#iss-001)", "[ISS-001](#iss-002)"),
+                ("[ISS-001](#iss-001)", "[ISS-001](./#iss-001)"),
+                ("| [ISS-001](#iss-001)", "  | [ISS-001](#iss-002)"),
+                ("[ISS-001](#iss-001)", "ISS-001"),
+                ("| [ISS-001](#iss-001) | A |\n", ""),
+                (redirect, "[记录](issues.archive.md#iss-002)"),
+                (redirect, f"`{redirect}`"),
+                (redirect, f"<!-- {redirect} -->"),
+                (redirect, "!" + redirect),
+                (redirect, ""),
+            ):
+                with self.subTest(original=original, wrong=wrong):
+                    issues.write_text(text.replace(original, wrong))
+                    self.assertIn("ISS-001", "\n".join(module.link_errors(root, issues)))
+
     def test_agents_length_gate(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

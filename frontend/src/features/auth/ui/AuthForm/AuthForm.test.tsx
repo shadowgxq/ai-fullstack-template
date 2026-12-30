@@ -37,6 +37,28 @@ describe('standard form with fullstack capabilities', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
+  it('uses the same blank username check for login and registration', async () => {
+    mount();
+    const fill = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill('Password', 'x');
+    fill('Username', '\u0085');
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeDisabled();
+    fill('Username', '\ufeff');
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'No account? Create one' }));
+    fill('Set a password', 'x');
+    fill('Confirm password', 'x');
+    fill('Username', '\u001c');
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+    fill('Username', ' alice ');
+    register.mockRejectedValue(new Error('unavailable'));
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() =>
+      expect(register).toHaveBeenCalledWith(expect.objectContaining({ username: ' alice ' })),
+    );
+  });
   it('submits actual username/password and keeps input when backend fails', async () => {
     passwordLogin.mockRejectedValue(new Error('unavailable'));
     mount();

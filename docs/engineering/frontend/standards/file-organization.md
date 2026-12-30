@@ -1,94 +1,36 @@
-# File Organization
+# Web 文件组织与模块出口
 
-目录、文件命名和放置规则。
+按[分层职责](../architecture/technology-options.md#当前目录与职责)确定位置，再按用途选文件名。少量私有类型与逻辑先就近保留，避免预建空目录。
 
 ## 文件命名
 
-- 模块目录：`kebab-case`。
-- React component：`PascalCase.tsx`；样式文件：`ComponentName.module.css`。
-- hook：`useXxx.ts`；store：`*.store.ts`。
-- API：`*.api.ts`；query hook：`*.queries.ts`；mutation hook：`*.mutations.ts`。
-- 类型：`*.types.ts`；常量：`*.constants.ts`；工具：`*.utils.ts`。
-- 测试：`*.test.ts` 或 `*.test.tsx`。
-- 枚举值、typed options、label/tone/icon mapping 放拥有该语义的 `*.constants.ts`；对应 union type 放 `*.types.ts` 或就近导出。
+| 类别 | 命名 |
+|---|---|
+| 模块目录、组件实现、局部样式 | `kebab-case/`、`ComponentName.tsx`、`ComponentName.module.css` |
+| Hook 与 store | `useXxx.ts`、`*.store.ts` |
+| API 和请求 Hook | `*.api.ts`、`*.queries.ts`、`*.mutations.ts` |
+| 类型、常量与工具 | `*.types.ts`、`*.constants.ts`、`*.utils.ts` |
+| 测试 | `*.test.ts` 或 `*.test.tsx`，与被测文件相邻 |
 
-文件类别是落点约定，不要求每个功能都创建 `types/constants/utils/model` 全套文件；少量私有类型与逻辑可就近保留，出现独立职责后再拆分。
+枚举值、选项和 label、tone、icon 映射放在负责该语义的模块中。union 可从同一来源就近导出。业务常量不放 `shared/config/`。
 
 ## 组件目录
 
-命名 UI 组件默认使用目录包裹：
+页面私有组件放 `pages/<page>/ui/`，页面区块放 `widgets/<widget>/ui/`，用户动作放 `features/<feature>/ui/`，领域对象展示按需放 `entities/<entity>/ui/`。只有通过[公共层准入](../components/components.md#公共层准入)的控件才进入 `shared/ui/`。
 
-```text
-ComponentName/
-  ComponentName.tsx
-  ComponentName.module.css  # 仅需要局部 CSS 时创建
-  index.ts
-```
+新建命名组合组件采用 `ComponentName/ComponentName.tsx`，同目录用 `index.ts` 导出，按需添加局部样式。不在 `index.tsx` 写组件实现。shadcn primitive 保留 `shared/ui/button.tsx` 这类平铺文件。
 
-- 自建组合组件实现入口为 `<ComponentName>.tsx`。shadcn primitive 保留 `shared/ui/button.tsx` 这类小写平铺文件，直接按文件导入；不要为适配目录规则再包一层组件。
-- `index.ts` 只做公开出口，不写组件、hook、工具函数或类型实现。
-- 禁止用 `index.tsx` 作为组件实现文件。
-- 简单 JSX 且只有一个调用点时不要提前抽组件；已经抽成命名组件就按目录放置。
-- `App`、providers、router、page route entry 保持在模块根目录，不算 UI 组件 inventory。
-- 当前 app-header 的 AppHeader/AccountMenu/SettingsMenu、app-shell 的 AppFooter 和 pages/components/componentCatalog.ts 保持现有平铺结构，不为目录对称重写。
+App、Provider、Router 和路由页面入口保留在模块根目录。现有 AppHeader、AccountMenu、SettingsMenu、AppFooter 以及 `pages/components/componentCatalog.ts` 沿用当前结构，无需为目录对称搬迁。
 
-## 放置规则
+## 模块出口
 
-- 当前页面私有组件：`pages/<page-name>/ui/`。
-- 当前页面级区块组件：`widgets/<widget-name>/ui/`。
-- 用户动作或业务流程组件：`features/<feature-name>/ui/`。
-- 领域对象展示或轻量编辑组件：`entities/<entity-name>/ui/`。
-- 基础 UI 与通过 [公共层准入](../components/components.md#公共层准入) 的通用交互组件：`shared/ui/`。
-- 复杂组合和通用性未明确的组件先留在拥有它的业务模块；不因多页面使用、外观相似或“未来可能复用”提前移动到 `shared/ui` 或 `shared/hooks`。
+- 对外通过 feature、widget 或组合组件的 `index.ts` 明确列出 named export。出口不写实现，避免 `export *`。同模块内部用相对路径，不从自己的出口回流导入。
+- 跨模块不得绕过出口读取对方的 `api/`、`model/` 或 `ui/`。例如从 `@/features/auth` 取 LoginModal，从 `@/shared/ui/QueryComposer` 取 QueryComposer。
+- primitive 按文件导入，如 `@/shared/ui/button`。[shared/ui/index.ts](../../../../frontend/src/shared/ui/index.ts) 保持空出口。编辑器、图表和导出能力保留独立入口，按需加载。
 
-## Module API
+## Hook、逻辑与测试
 
-- 自建组合组件和 feature/widget 跨模块 import 走公开出口 `index.ts`；shadcn primitive 走 `@/shared/ui/<name>`，不从 `shared/ui/index.ts` 聚合整套组件。
-- 同模块内部可用相对路径访问内部文件。
-- `index.ts` 默认 named export，避免无选择地 `export *`。
-- 同模块内部不要从自己的 `index.ts` 回流 import。
-- 跨 slice 只能访问对方公开出口，不能深读 `api/`、`model/`、`ui/`。
-- 同层 slice 默认不互相依赖；需要组合时上移到 `widgets`、`pages` 或更明确的上层模块。
-- public `index.ts` 不聚合重型模块；编辑器、图表、导出能力保持独立入口并按需动态加载。
-
-## Hook 和逻辑
-
-- 少量组件内部交互状态直接写在组件内。
-- 只服务当前组件的 hook 放组件同目录。
-- 当前模块多个组件共享的 hook 放所属模块 `model/`。
-- 用户动作相关 hook 放 `features/<feature-name>/model/`。
-- 领域对象相关 hook 放 `entities/<entity-name>/model/`。
-- 无业务通用 hook 才放 `shared/hooks/`。
-- query key、query hook、mutation hook、selector 放拥有对应数据或动作语义的模块内。
-- debounce input、deferred search、keyboard shortcut、global listener 等 hook 先就近放置；两个以上稳定无业务场景再上移。
-
-## shared 子目录
-
-```text
-shared/
-  api/       # request client、error normalization、query client base config
-  config/    # 环境配置和项目级常量
-  hooks/     # 按需新增的无业务通用 hook
-  motion/    # 通用页面入场，遵循 reduced-motion
-  theme/     # 主题状态
-  i18n/      # 语言资源与状态
-  icons/     # 图标资产、wrapper、名称约束
-  styles/    # global.css 内集中 reset、token、theme
-  testing/   # render helper、mock helper、测试工具
-  ui/        # 基础 UI 与具有稳定无业务契约的通用交互
-  utils/     # 无业务纯工具函数
-```
-
-- debounce、throttle、once、idempotency 只有完全无业务时才放 `shared/utils/`。
-- `shared/hooks/` 不能依赖业务 API、业务 store、route 结构或业务文案。
-- 业务常量放拥有该语义的 feature、entity 或 page，不提前放 `shared/config/`。
-
-## 测试和配置
-
-- 组件私有测试放组件同目录。
-- model、API、selector、DTO 转换测试放对应文件旁边。
-- 枚举转换、未知值 fallback、typed mapping、action guard 要就近测试。
-- shared testing 只放跨模块复用能力，不放业务 fixture。
-- 环境变量读取和转换集中在 `shared/config/`。
-
-现有能力目录还包括 `shared/analytics`（显式启用）、`shared/identity`（本地设备标识）、`shared/translation`（可选独立服务）、`features/auth`（gateway/状态/界面）。业务模块位置按 [技术基线](../architecture/technology-options.md#当前目录与职责) 判断，不为规范整理迁移源码。
+- 组件私有 Hook 跟随组件。多个组件共用时放所属模块的 `model/`，与 query key、请求 Hook 和 selector 一起维护。
+- 防抖、快捷键和全局监听先就近实现。确认有至少两个稳定的无业务场景，再考虑放 `shared/hooks/`。公共 Hook 不依赖业务 API、store、路由或文案。
+- 无业务的纯函数放 `shared/utils/`。防抖、节流或幂等逻辑若涉及特定业务规则，留在对应模块。
+- DTO 转换、未知值、选项映射和提交保护在实现旁测试。`shared/testing/` 只放跨模块测试工具，业务 fixture 留在所属模块。

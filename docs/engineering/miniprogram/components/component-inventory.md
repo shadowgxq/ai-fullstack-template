@@ -1,23 +1,33 @@
 # 小程序组件清单
 
-公开出口 [shared/ui/index.tsx](../../../../miniprogram/src/shared/ui/index.tsx)，样式为相邻 CSS Module。Props、类型和导出以源码为准，本页只维护能力与使用边界，不复制接口定义。
+## 公共组件
 
-| 组件         | 用途与关键边界                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| PageShell    | 页面主题根、流式内容宽、原生主题同步和底部安全区；Tab 页显式声明 `withTabBar`，不重复补原生 TabBar inset |
-| Button       | 主/次/危险操作；最小触控尺寸、按下态、loading/disabled；不提供假支付/分享等 open-type                    |
-| Field        | 原生 Input、可见 Label、受控值、焦点/错误态、键盘避让；不是 Web Input 包装                               |
-| Card / Stack | 表面与纵向内容组合；不承载业务状态或固定屏幕高度                                                         |
-| Title / Body | 标题/正文角色、自然换行与辅助层级                                                                        |
-| Notice       | 中性、错误、成功反馈；只有真实成功才能使用成功文案                                                       |
-| StatePanel   | loading/empty/error 内容级状态；静态骨架与可选错误重试，不冻结整页                                       |
+以 [shared/ui/index.tsx](../../../../miniprogram/src/shared/ui/index.tsx) 的导出与类型为准，样式见 [ui.module.scss](../../../../miniprogram/src/shared/ui/ui.module.scss)。
 
-组件库可通过原生 TabBar 进入，搜索和分类卡定位到 `pages/demo/index` 的五组本地演示；基础控件保留输入校验，内容与列表展示 Feed 和列表单元，弹窗与弹层提供整页弹出交互，手势交互支持多条侧滑和拖动排序，示例不发业务写请求。展示页不是业务 PRD，也不是人工视觉验收证据。
+| 组件 | 使用边界 |
+|---|---|
+| PageShell | 提供主题根、流式内容宽度、原生主题同步和安全区。Tab 页声明 `withTabBar`，避免重复预留底部空间 |
+| Button | 主操作、次操作和危险操作。提供按下、加载、禁用与最小触控尺寸，不预设支付或分享能力 |
+| Field | 受控的原生 Input，带可见 Label、焦点、错误和键盘避让。调用方负责校验 |
+| Card、Stack | 表面与纵向排列，内容自然撑高，不持有业务状态 |
+| Title、Body | 标题、正文与辅助层级，允许自然换行 |
+| Notice | 中性、错误或成功反馈。成功文案须有真实的操作结果 |
+| StatePanel | 内容级加载、空态和错误，支持静态骨架和可选重试。其他可用区域保持可操作 |
 
-新增能力先复用现有出口，再就近补充；只有稳定共享职责才抽取，不能为当前仅一个示例而删除模板基础组件。复杂日期/选择器等在有真实需求后评估官方/第三方组件的版本、主题和平台边界。
+## 功能内组合
 
-`core.lib.pen` 是 **Web 设计资产**；小程序使用独立的 [mobile.lib.pen](../../../../miniprogram/design/mobile.lib.pen)。当前“版本 C”参考还原包含首页、组件库、我的三张静态样例页，以及基础组件演示和一张简版视觉规范页；规范不展示控件，主组件定义位于基础组件页的非展示来源组；覆盖范围、Frame ID、候选值、状态定位与映射见 [移动设计交接](../../../../miniprogram/design/design-handoff.md)。
+[组件目录](../../../../miniprogram/src/features/component-library/catalog.ts)与[演示页](../../../../miniprogram/src/pages/demo/index.tsx)提供本地交互。Cell、Search、Tabs、Switch、Checkbox、Radio、Badge 等按当前页面或功能组合，不能从设计名称推断 shared 导出。
 
-Cell/Search、Tabs、Switch、Checkbox、Radio、Badge 等在 `features/component-library` 和演示页面内组合，未提升为 shared/ui 公共出口，不能根据设计名称臆造 import。Button、Field、Card、Notice、StatePanel 与页面基础排版仍以本表现有接口为准；移动几何在 `tokens.scss` 中同步；页面图标和原生 TabBar 共用本地 Lucide 形状及生成配色。复杂 Select / Calendar、QueryComposer、分享不自动进入本次移动提案，Web 实现不受影响。
+| 场景 | 源码与边界 |
+|---|---|
+| 原生对话框、动作面板和底部弹层 | [overlays-demo.tsx](../../../../miniprogram/src/features/component-library/overlays-demo.tsx) 将筛选草稿与已应用条件分开，确认后才更新列表 |
+| 多行侧滑 | [页面配置](../../../../miniprogram/src/pages/demo/index.config.ts)注册[原生侧滑组件](../../../../miniprogram/src/features/component-library/native/swipe-cell/)。触点移动由原生组件处理，React 接收开始与开合事件。分发保留许可 |
+| 拖动排序 | [reorder-demo.tsx](../../../../miniprogram/src/features/component-library/reorder-demo.tsx)合并移动更新，松手结算顺序，支持取消与重置 |
 
-当前参考目录的类别、数量、收藏/最近使用和社区等按图片作静态样例，不当作真实统计、生产功能或新增运行时路由。设计覆盖不等于代码已实现，原生视觉与交互仍需开发者工具/真机验收。
+示例中的收藏、删除和排序只改变页面状态。目录数量、最近使用与统计是静态样例，未接服务的入口只给说明。具体导航见[小程序 README](../../../../miniprogram/README.md#后端连接)。
+
+## 新增与设计映射
+
+优先组合现有控件。新增能力先放到使用它的功能中，出现[稳定的共同职责](../../common/code-quality.md#复用与抽象)再提取。保留仍受支持的模板控件。复杂日期或选择器按真实需求核对官方或第三方实现的版本、主题与平台兼容性。
+
+使用 [mobile.lib.pen](../../../../miniprogram/design/mobile.lib.pen) 和[移动设计交接](../../../../miniprogram/design/design-handoff.md#页面引用与主组件来源)定位主组件与实例。Web 的 `core.lib.pen`、Calendar、QueryComposer 和分享流程不自动进入小程序。页面图标和原生 TabBar 共用本地 Lucide 形状与生成配色，见[移动 Token](../../../../miniprogram/design/tokens.md)。

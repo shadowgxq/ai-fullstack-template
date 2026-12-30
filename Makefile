@@ -1,5 +1,3 @@
-TOOLS_PYTHON := uv run --no-project --with PyYAML==6.0.3 python
-
 .PHONY: install infra migrate dev-frontend dev-backend dev-ai worker up down check docs contracts contracts-check smoke up-web smoke-web architecture
 install:
 	pnpm --dir frontend install --frozen-lockfile
@@ -30,9 +28,8 @@ check: docs architecture
 	$(MAKE) -C ai-service check
 	$(MAKE) contracts-check
 docs:
-	$(TOOLS_PYTHON) scripts/check_docs.py
-	python3 scripts/repairs/validate_repairs.py
-	$(TOOLS_PYTHON) -m unittest discover -s scripts/tests -v
+	python3 scripts/check_docs.py
+	python3 -m unittest discover -s scripts/tests -v
 contracts:
 	python3 scripts/export_contracts.py --service backend
 	python3 scripts/export_contracts.py --service ai-service

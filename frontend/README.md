@@ -1,15 +1,15 @@
-# Frontend
+# Web 前端
 
-标准代码来源：`shadowgxq/github-temp-private-repo@766eb2a` 的 `frontend/`，采用整体同步而非重新实现。来源清单和明确集成差异见 [同步清单](../scripts/frontend-source.json)；后续源码为本项目维护，清单记录同步时刻，不禁止业务扩展。
+Web 应用由本仓库独立维护。开发任务按[前端工程规范](../docs/engineering/frontend/README.md)选择对应章节，设计稿、视觉规范、Token 和交接说明见 [Web 设计](design/README.md)。
 
 ## 安装与检查
 
-Node ≥20.19（CI/Docker 使用 22）、pnpm 10.33；精确版本以 package.json/lockfile 为准。
+需要 Node ≥20.19 和 pnpm 10.33.0。CI 和 Docker 使用 Node 22。
 
 ```bash
 cd frontend
 pnpm install --frozen-lockfile
-pnpm dev                       # localhost:5173，默认代理 backend:8000
+pnpm dev                       # localhost:5173，默认代理到 http://127.0.0.1:8000
 pnpm typecheck
 pnpm lint:ci
 pnpm test
@@ -18,14 +18,12 @@ pnpm build
 pnpm preview --host 127.0.0.1 --port 4173
 ```
 
-`pnpm check` 汇总类型、Lint、测试与格式，只负责本端。Vite preview 仅预览静态构建，不提供开发 API proxy；联调使用 dev 或根 `make up-web`。整个栈命令见 [根 README](../README.md)。`pnpm format` 才改写文件。
+`pnpm check` 运行本端的类型、Lint、测试和格式检查。`pnpm format` 会改写文件。Vite preview 仅预览静态构建，联调使用 `pnpm dev` 或在仓库根目录运行 [`make up-web`](../README.md#本地启动)。
 
 ## 基础能力与集成
 
-路由为 `/`、`/foundation`、`/theme`、`/components`、`/components/:componentName`、`/login` 与 404。保留来源的同步路由配置、AppProviders、AppHeader/AppShell/AppFooter、组件演示、主题/i18n、分享、QueryComposer 和测试基础设施；基础能力页不是产品业务。
+[路由表](src/app/router/routes.tsx)包含首页 `/` 和 `/foundation`、主题页 `/theme`、组件目录 `/components`、组件详情 `/components/:componentName`、登录入口 `/login` 和 404 页面。应用外壳、分享和 QueryComposer 见[组件清单](../docs/engineering/frontend/components/component-inventory.md)。切换主题或增加语言时参考[主题与国际化](../docs/engineering/frontend/guides/theming-and-i18n.md)。
 
-认证 UI 复用标准 AuthForm/LoginModal，通过 `features/auth/model/auth.api.ts` 适配当前 Backend：`/api/v1/auth/{register,login,me,logout}`，成功 code 为 0。用户名保持真实身份；注册后另行登录，失败不伪装建立会话；logout 成功才清理会话，失败保留身份并显示错误；旧 token 的迟到 401 不清理已经替换的新会话。`auth.capabilities.ts` 关闭后端未实现的邮箱验证码、Google、找回/修改密码入口。相关标准组件只保留为可选演示能力；显式开发 mock 不是生产失败回退。
+AuthForm 和 LoginModal 通过[认证网关](src/features/auth/model/auth.api.ts)调用注册、登录、账户查询和登出接口。会话与错误处理见[认证契约](../docs/contracts/README.md#认证与字段错误)。[能力配置](src/features/auth/model/auth.capabilities.ts)仅在开发环境显式启用 Mock 时开放邮箱验证码、Google 登录、找回和修改密码等演示入口。
 
-`/api` 开发与 Nginx 生产代理均保留路径。API 超时默认 20000ms。Docker 延续本仓库 Nginx 非 root 静态服务，不携带来源的独立 Caddy/Railway 部署。标准 `index.html` 保留已声明的 Google Fonts 资源；默认无外部翻译代理目标、无 analytics 脚本；这些扩展需明确配置，当前 backend 未提供翻译服务。
-
-工程规范入口为 [前端专项导航](../docs/engineering/frontend/README.md)；本端 [design/](design/README.md) 拥有设计稿、视觉规范、Token 政策与设计交接。共享约定只引用根事实源，不另建 docs、Manager 或 Skills 副本。
+Vite 开发代理和 [Nginx](nginx.conf) 转发请求时都保留 `/api` 前缀。[Docker 镜像](Dockerfile)使用非 root 用户运行 Nginx。[入口页](index.html)加载 Google Fonts。请求超时、翻译代理和埋点配置见[运行配置](../docs/engineering/frontend/guides/runtime-config-and-vite.md)。

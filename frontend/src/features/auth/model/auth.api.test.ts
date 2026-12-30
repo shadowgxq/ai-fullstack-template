@@ -1,12 +1,28 @@
+import { AxiosError, AxiosHeaders } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { normalizeApiError } from '../../../shared/api';
+
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
-vi.mock('../../../shared/api', () => ({
+vi.mock(import('../../../shared/api'), async (importOriginal) => ({
+  ...(await importOriginal()),
   request: requestMock,
-  isApiError: (error: unknown) => Boolean((error as { __apiError?: boolean } | null)?.__apiError),
 }));
 const { apiAuthGateway } = await import('./auth.api');
 const input = { username: 'alice_9f2c', password: 'Passw0rd!' };
 const success = (data: unknown) => ({ code: 0, message: 'success', data });
+
+function authFailure(status: number, code: number) {
+  const error = new AxiosError('Request failed');
+  error.response = {
+    config: { headers: new AxiosHeaders() },
+    headers: {},
+    status,
+    statusText: '',
+    data: { code, message: 'Authentication failed', data: null },
+  };
+  return normalizeApiError(error);
+}
+
 describe('actual fullstack auth contract', () => {
   beforeEach(() => {
     requestMock.mockReset();
@@ -43,19 +59,21 @@ describe('actual fullstack auth contract', () => {
     expect((await apiAuthGateway.register({ ...input, email: '', code: '' })).newUser).toBe(true);
     expect(requestMock.mock.calls[0][0].data).toEqual(input);
   });
+  it('stops before login when registration rejects a duplicate username', async () => {
+    requestMock.mockRejectedValue(authFailure(400, 40001));
+    await expect(apiAuthGateway.register({ ...input, email: '', code: '' })).rejects.toMatchObject({
+      code: 'USERNAME_TAKEN',
+      serverCode: 40001,
+    });
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(requestMock).toHaveBeenCalledWith(expect.objectContaining({ url: '/v1/auth/register' }));
+  });
   it.each([
-    [40001, 400, 'USERNAME_TAKEN'],
     [40101, 401, 'INVALID_CREDENTIALS'],
     [42901, 429, 'RATE_LIMITED'],
     [50301, 503, 'generic'],
   ])('maps backend code %s without hiding service failure', async (code, status, expected) => {
-    requestMock.mockRejectedValue({
-      __apiError: true,
-      code,
-      status,
-      message: 'safe',
-      messageFromServer: true,
-    });
+    requestMock.mockRejectedValue(authFailure(status, code));
     await expect(apiAuthGateway.passwordLogin(input)).rejects.toMatchObject({
       code: expected,
       serverCode: code,
@@ -75,8 +93,11 @@ describe('actual fullstack auth contract', () => {
     expect(requestMock).not.toHaveBeenCalled();
   });
   it('does not return a successful logout when revocation fails', async () => {
-    requestMock.mockRejectedValue({ __apiError: true, code: 50301, status: 503 });
-    await expect(apiAuthGateway.logout()).rejects.toThrow();
+    requestMock.mockRejectedValue(authFailure(503, 50301));
+    await expect(apiAuthGateway.logout()).rejects.toMatchObject({
+      code: 'generic',
+      serverCode: 50301,
+    });
   });
   it('rejects incomplete user responses', async () => {
     requestMock.mockResolvedValue(success({ username: 'missing-id' }));

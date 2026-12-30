@@ -1,33 +1,17 @@
-# 后端技术基线与架构边界
+# 后端技术基线
 
-`app/` 均指 `backend/app/`。安装、启动和检查命令的唯一入口为 [后端 README](../../../../backend/README.md) 与 Makefile。
+后端采用同步 FastAPI 和 SQLAlchemy。服务边界见[全栈架构](../../../architecture/README.md)，应用内依赖和事务见[分层规范](../standards/layer-definition.md)。
 
-## 技术基线
+| 领域 | 当前选择 | 核对位置 |
+|---|---|---|
+| 环境 | Python ≥3.12，本地、Docker 和 CI 以 3.12 为基线。使用 uv 和独立锁文件冻结安装 | [pyproject.toml](../../../../backend/pyproject.toml)、[uv.lock](../../../../backend/uv.lock) |
+| HTTP | FastAPI 同步业务路由、Pydantic v2、由提供方生成 OpenAPI | [应用入口](../../../../backend/main.py)、[路由](../../../../backend/app/api/v1/) |
+| 持久化 | PostgreSQL、SQLAlchemy 2 同步 Session、psycopg2、Alembic | [会话管理](../../../../backend/app/core/session.py)、[迁移环境](../../../../backend/alembic/env.py) |
+| 认证 | python-jose 签发和验证 JWT，bcrypt 处理密码，Redis 存储限流和撤销记录 | [安全函数](../../../../backend/app/core/security.py)、[认证存储](../../../../backend/app/services/auth_redis_service.py) |
+| 工具 | Ruff、pytest。`check` 与 `lint` 不改源码，`format` 执行修复 | [Makefile](../../../../backend/Makefile) |
 
-| 领域 | 选型与边界 |
-|---|---|
-| Python | Python ≥3.12；本地默认、Docker 与 CI 使用 3.12 |
-| 框架 | FastAPI，同步 `def` 路由；Pydantic v2 DTO，OpenAPI 由提供方代码生成 |
-| 数据访问 | SQLAlchemy 2.0 同步 Session + psycopg2；Alembic 版本化迁移 |
-| 数据库 | PostgreSQL；与 AI 服务分库分角色，禁止跨服务直接查询 |
-| 缓存与认证 | Redis；python-jose JWT + bcrypt，保留既有登录限流与 token 黑名单 |
-| 包管理 | uv + 独立 uv.lock，冻结依赖安装，不混用 pip/poetry |
-| 检查 | `make check` 只读检查和测试；`make format` 才修复代码；`make lint` 不自动修复 |
+## 变更选型
 
-不引入重型 DI、额外查询构建器或未经评估的依赖。异步数据库改造必须整体评审，当前只安装同步驱动，不预装未使用的 asyncpg 或 passlib。
+沿用 FastAPI 依赖注入和 SQLAlchemy 查询接口。先评估实际缺口，再考虑额外的依赖注入框架或查询构建器。依赖统一由 uv 管理，不混用其他安装流程，也不预装未使用的驱动和认证库。
 
-## 依赖与数据流
-
-```text
-HTTP → api/v1 → services → repositories → models / DB
-          │        │            │
-          └── schemas / deps    └── core（配置、会话、日志等）
-```
-
-业务路由不查 ORM、不自建 engine；services 收口规则和事务，repositories 只负责存取。`schemas`、`core` 为横切模块，不反向依赖业务。`/ready` 是运维探针例外：读取已迁移表与 Redis 的可用性，不承载业务查询、不执行迁移。
-
-应用启动不自动改表。Alembic 升级是独立部署步骤；请求事务使用 `transaction(db)`。业务异常通过统一 handler 转 `{code,message,data}`。
-
-Redis 可选缓存允许降级回源；认证、登录限流与 token 撤销不可用时返回 503。初始化测试不代表生产安全验收。
-
-细则按需读 [分层](../standards/layer-definition.md)、[目录](../standards/file-organization.md)、[Python](../standards/python-development.md)、[基础设施](../standards/infrastructure.md)。跨端规范以 [公共约束](../../common/README.md) 为准。
+改用异步数据库时一并评审路由执行方式、驱动、Session 生命周期、事务与测试。只改路由声明无法消除同步 I/O 的阻塞。

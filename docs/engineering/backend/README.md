@@ -1,15 +1,14 @@
-# 后端专项导航
+# 后端工程规范
 
-`app/` 指 `backend/app/`。公共协作约束继承 [根 AGENTS.md](../../../AGENTS.md)；命名/注释/复用与 Python 通用写法由公共文档维护，本端只补同步 API、业务分层和基础设施差异。
+本端目录以 `backend/` 为根，`app/` 指 [backend/app](../../../backend/app/)。修改 Python 代码时，结合[公共代码质量](../common/code-quality.md)、[Python 写法](../common/python.md)和[后端实现与测试](standards/python-development.md)阅读下表相关项。
 
-| 任务 | 最小读取集 |
+| 要解决的问题 | 入口 |
 |---|---|
-| 新增或修改后端代码 | [公共代码质量](../common/code-quality.md) + [Python 公共写法](../common/python.md) + [本端入口](standards/python-development.md) |
-| 业务、资源权限、分层或事务 | [分层与复用](standards/layer-definition.md)；新建/移动模块再读 [目录](standards/file-organization.md) |
-| API / 鉴权 / 错误 | [API 规范](standards/api-and-error-contract.md) 与 [跨端契约](../../contracts/README.md) |
-| 数据库 / Redis / JWT | [基础设施](standards/infrastructure.md)，公共约束查 [数据与配置](../common/README.md) |
-| 新资源或接口 | [实现顺序](standards/implementation-workflow.md) |
-| 选型或执行模型变化 | [技术基线](architecture/technology-baseline.md) |
-| 仅后端文档 | 目标文档及其直接引用；[文档检查范围](../common/README.md#验证范围) |
+| 新增资源或接口，需要哪些步骤 | [实现顺序](standards/implementation-workflow.md) |
+| 权限、查询、事务分别放哪一层 | [分层与事务](standards/layer-definition.md) |
+| 如何命名、新增或移动模块 | [文件组织](standards/file-organization.md) |
+| 路由、鉴权和错误怎样对外表达 | [API 与错误处理](standards/api-and-error-contract.md)、[跨端契约](../../contracts/README.md) |
+| 怎样配置连接、迁移表结构、处理 Redis 故障 | [基础设施](standards/infrastructure.md)、[公共数据约束](../common/README.md#数据与依赖) |
+| 技术选型或执行模型能否改变 | [技术基线](architecture/technology-baseline.md) |
 
-已读公共规范不重复加载；跨端任务使用 [交付流程](../workflow/delivery.md)。保留同步 SQLAlchemy + Alembic；AI 服务不复用后端 ORM/数据库权限，也不照搬此处的事务实现。
+安装、启动和检查命令见[后端 README](../../../backend/README.md)。仅修改文档时遵循[公共验证范围](../common/README.md#验证范围)。

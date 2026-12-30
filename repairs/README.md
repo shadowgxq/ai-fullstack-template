@@ -1,50 +1,18 @@
-# Repair Pipeline
+# 问题清单与修复记录
 
-`repairs/` 用于小范围、可独立验证的修复。它是文档驱动队列，不是后台服务；与 Manager/OpenSpec 的任务分工见 [交付流程](../docs/engineering/workflow/delivery.md)。模板初始队列为空。
+从[问题索引](issues.md#问题索引)查找用户反馈。每个 ID 只保留一份完整正文，状态写在正文中，索引仅列 ID 和简短标题。以 `ISS-001` 为例，索引和其他文档始终引用 `issues.md#iss-001`。归档后，原 ID 下的链接指向 `issues.archive.md#iss-001`。
 
-## 入口与唯一职责
-
-| 入口 | 职责 |
+| 位置 | 保存内容 |
 |---|---|
-| `repair-intake` | 用户显式启用后，定位并登记问题，不执行修复 |
-| `repair-runner` | 选择任务、安排执行、独立验证、回写状态；具体调度与恢复规则由该 Skill 维护 |
-| [repair-template.md](repair-template.md) | 单项修复的字段与记录结构，不是活动任务 |
-| [list.yaml](list.yaml) | 选择范围与本轮执行索引，不重复保存问题正文 |
+| [活动清单](issues.md) | 当前问题的现象、预期、验收条件、状态和处理记录，以及已归档 ID 的跳转链接 |
+| [验收归档](issues.archive.md) | 已验收问题的完整正文、检查结果与人工确认 |
+| `images/` | 首次有图片时创建。原图与标注图分开保存，活动清单和归档共用相对路径 |
 
-两个修复入口复用全局安装的 Skills，实际读取路径见 [工具入口](../docs/engineering/workflow/tooling.md#安装与唯一机制)。项目保留队列格式与校验器。
+## 从反馈到验收
 
-## 数据位置与状态
+本项目默认使用 `repairs/issues.md`。用户指定其他清单时沿用实际路径。全局 `issue-collect` 与获授权后的修复方式见[工具入口](../docs/engineering/workflow/tooling.md#全局-skill-与共用协议)。
 
-活动修复放在 `queue/repair-YYYYMMDD-NNN.md`；经用户确认并明确授权归档后，移入 `archive/`。单项文件记录复现、预期、修改范围、验证证据和阻塞信息。
-
-| 状态 | 含义 |
-|---|---|
-| `todo` / `processing` | 待处理 / 已领取执行 |
-| `fixed` | 工程验证完成，等待用户验证 |
-| `verified` | 用户已确认，等待归档授权 |
-| `blocked` | 需要补充信息或处理阻塞 |
-| `archived` | 已归档的历史记录 |
-
-进入队列的必要字段、合法状态迁移、恢复处理和 worker 边界以相应 Skill 与 [校验器](../scripts/repairs/validate_repairs.py) 为准。本页不复制执行提示词或另一套调度规则。
-
-## 调用示例
-
-以下只是调用方式，不建立活动任务，也不授予 Git 提交、发布、用户验收或归档权限：
-
-```text
-$repair-intake 描述需要登记的问题
-$repair-runner 处理 repairs/list.yaml 中选定的修复
-```
-
-外部 goal 循环可以重复调用 runner；可执行项、退出条件和授权范围仍由 Skill 控制，仓库不提供后台循环服务。
-
-## 队列检查
-
-在仓库根目录执行：
-
-```bash
-python3 scripts/repairs/validate_repairs.py
-python3 scripts/repairs/validate_repairs.py --status-only
-```
-
-指定单项时将实际文件路径追加到命令后。`--include-archive` 同时检查归档；`--status-only` 仅汇总状态，不代替严格校验。校验失败应修正记录，不能靠删除失败任务获得通过。
+1. **收集。** 先查重，补充反馈或纠正描述时更新原条目。新问题从 `ISS-001` 开始，按已有最大序号递增，已归档的编号不复用。已有活动 Change 负责的问题在原处跟进，清单只保留必要引用。
+2. **修复。** 获得明确修复授权后，按原条目的预期与验收条件处理指定范围。依据[变更复核](../docs/engineering/common/code-quality.md#变更复核)记录根因证据、影响范围、回归用例、实际检查、未验证项及对应代码版本或工作区状态。
+3. **验收。** 必要检查通过后标为“待验收”。受阻时写明缺项。只有用户明确确认的条目才能标为“已验收”，保留确认范围和反馈。
+4. **归档与复发。** 获得归档授权后，将正文移到归档文件。清单的“已归档问题”下保留同名三级标题和指向归档正文的链接，索引不变。复发时把正文移回“当前问题”，沿用原 ID，保留此前的检查与验收记录。

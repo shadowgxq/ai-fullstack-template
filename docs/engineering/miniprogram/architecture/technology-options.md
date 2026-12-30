@@ -1,39 +1,34 @@
-# 小程序技术基线
+# 微信小程序技术基线
 
 ## 当前实现
 
-| 层 | 选择与边界 |
+| 领域 | 选择与约束 |
 |---|---|
-| 框架 | Taro 4.3.0 + React 18.3.1 + TypeScript，微信优先；不生成 H5/RN |
-| 构建 | Webpack **5.91.0**，符合 Taro 4.3.0 runner 的精确 peer；不使用 `^` 自动漂移。所有 Taro 包同版本 |
-| 依赖 | pnpm 10.33.0、独立 lockfile；Node 22。没有新增 workspace、全局 Taro CLI 或跨端源码导入 |
-| 样式 | Sass + CSS Modules；375 逻辑 px 设计基准，关闭自动 pxtransform，流式布局承接宽度变化 |
-| UI/路由 | `@tarojs/components`、原生页面/TabBar、原生导航；不复制 Web 公共 UI |
-| 状态 | React 局部状态；Zustand 只维护外观偏好；TanStack Query 维护远端请求状态 |
-| 网络 | `Taro.request` + schema/运行时解析；AbortSignal 对接 RequestTask；宿主缺失 AbortController 时加载轻量 polyfill |
-| 契约 | 从根 Backend OpenAPI 快照生成端内 TS 类型，不把生成物视为另一份 schema 事实源 |
-| 主题 | 共享 Web 色值生成 Reference，本端维护尺寸、语义及组件别名；系统/浅色/深色偏好 |
+| 平台 | Taro 4.3.0、React 18.3.1、TypeScript。只生成微信小程序，沿用原生页面、导航和 TabBar |
+| 环境 | Node 22、pnpm 10.33.0，使用本地 CLI、独立 [package.json](../../../../miniprogram/package.json) 和 [pnpm-lock.yaml](../../../../miniprogram/pnpm-lock.yaml) |
+| 构建 | [Webpack 5 配置](../../../../miniprogram/config/index.ts)关闭依赖预打包，保留源码 Watch。开发和生产编译前生成类型、主题和图标 |
+| 样式 | Sass 与 CSS Modules，以 375 逻辑 px 为基准，关闭自动 pxtransform，宽度由流式布局适配 |
+| 状态与网络 | React 保存局部状态，Zustand 维护外观偏好，TanStack Query 管远端数据。请求使用 `Taro.request` 与运行时解析 |
+| 契约与主题 | [后端 OpenAPI](../../../contracts/README.md#小程序消费者)生成端内类型。[共享配色](../../../design/tokens.md)生成 Reference 颜色，尺寸、语义和组件别名归[移动 Token](../../../../miniprogram/design/tokens.md) |
 
-选型采用 [Taro v4.3.0 官方模板](https://github.com/NervJS/taro/tree/v4.3.0/packages/taro-cli/templates/default) 的 React/构建组合，裁剪无关平台、Git hooks 与重复工具链。Webpack 的锁定依据还包括 [runner package](https://github.com/NervJS/taro/blob/v4.3.0/packages/taro-webpack5-runner/package.json) 的 peer 声明；升级须作为一组依赖验证，不以安装成功代替生产构建。
+框架组合参考 [Taro 4.3.0 模板](https://github.com/NervJS/taro/tree/v4.3.0/packages/taro-cli/templates/default)。Taro 包保持同版本，Webpack 按 [runner 的 peer 依赖](https://github.com/NervJS/taro/blob/v4.3.0/packages/taro-webpack5-runner/package.json)精确锁定 `5.91.0`，不使用 `^` 范围。升级时一起核对依赖、锁文件和[微信生产产物](../guides/runtime-and-verification.md#验证范围)。
 
 ## 代码边界
 
-```text
-src/app.tsx                 全局 Provider、网络/主题生命周期
-src/pages/<page>/           原生页面注册与界面组合
-src/features/<feature>/     当前业务规则；只有真实职责才建立
-src/shared/api/             请求、错误、session、生成类型与 gateway
-src/shared/platform/        微信能力与必要宿主适配
-src/shared/query/           QueryClient 与非浏览器生命周期
-src/shared/theme/           偏好、原生主题同步、生成映射
-src/shared/styles/          生成色板与本端 Token
-src/shared/ui/              本端基础组件公开出口
-```
+[`app.tsx`](../../../../miniprogram/src/app.tsx) 装配 Provider 和宿主监听，[`app.config.ts`](../../../../miniprogram/src/app.config.ts) 注册页面与 Tab。`pages` 可以使用 `features` 和 `shared`。`features` 可以使用 `shared`，不能导入 `pages`。`shared` 内的请求、平台适配和组件都不能反向依赖 `features` 或 `pages`。各层均不导入 Web 源码。
 
-依赖方向为 pages → features/shared，features → shared；shared 不导入 pages、features 或 frontend。没有真实业务时不预建 entities、全局 store 或虚构领域。页面不直接接触 `wx`、数据库、AI 服务密钥，平台适配不反向依赖业务。
+| `src/` 下的目录 | 负责 |
+|---|---|
+| [pages/](../../../../miniprogram/src/pages/) | 原生页面入口、布局与交互组合 |
+| [features/](../../../../miniprogram/src/features/) | 认证规则、组件目录和演示交互，按真实职责扩展 |
+| [shared/api/](../../../../miniprogram/src/shared/api/) | 请求、错误、会话、生成类型和 gateway |
+| [shared/platform/](../../../../miniprogram/src/shared/platform/) | 微信能力与宿主兼容，包括缺少 AbortController 或 AbortSignal 时的补充实现 |
+| [shared/query/](../../../../miniprogram/src/shared/query/) | QueryClient 和非浏览器生命周期 |
+| [shared/theme/](../../../../miniprogram/src/shared/theme/)、[shared/styles/](../../../../miniprogram/src/shared/styles/) | 主题偏好、原生栏同步、生成色板与本端 Token |
+| [shared/ui/](../../../../miniprogram/src/shared/ui/) | [本端基础控件](../components/component-inventory.md) |
 
 ## 当前与扩展
 
-已提供原生首页/组件/设置/登录、用户名密码 API 消费、主题偏好、媒体选择/上传适配函数与空/加载/错误表达。未提供微信 code2session 后端、账户绑定、支付、订阅通知、生产媒体存储或真实 AI 页面；不展示这些能力的伪成功入口。
+模板支持用户名密码登录、账户查询与退出、外观切换和本地组件演示。选图与上传已有客户端适配函数。微信身份交换、账户绑定、支付、订阅通知、生产媒体存储和真实 AI 页面尚未接入，不能展示为已完成业务。
 
-本阶段未引入大型 UI 库、跨端组件库、自定义导航/TabBar、固定底部操作栏、BottomSheet、虚拟列表或分包空壳。真实需求触及这些能力时就近增加，并补宿主、状态和性能验证。现有 Web 继续使用 Vite，不要求两端打包器一致。
+当前使用原生导航和 TabBar。底部弹层、侧滑与拖动排序只在演示功能中实现。自定义导航、通用固定操作栏、虚拟列表或分包按实际业务与包体需要评估，再补宿主、状态和性能验证。

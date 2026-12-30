@@ -1,27 +1,28 @@
 # Python 公共写法
 
-适用于 backend 与 ai-service 的 Python 代码；命名语义、注释和复用原则见 [公共代码质量](code-quality.md)。只共享语言与边界写法，不统一两个服务的目录、ORM、响应信封或事务实现。
+适用于 `backend` 和 `ai-service`。通用原则见[公共代码质量](code-quality.md)。两个服务各自管理依赖、数据访问和事务。
 
-## 命名、类型与数据
+## 命名与类型
 
-- 模块、函数、变量用 `snake_case`，类用 `PascalCase`，常量用 `UPPER_SNAKE_CASE`，私有实现用 `_` 前缀；导入使用显式路径，不用 `import *`。具体包根由各端规范定义。
-- 新增或修改的公开函数、Protocol、可替换依赖标明参数和返回类型；简单局部变量可推导，不用裸 `Any` 或无约束 `dict` 掩盖跨模块契约。`__init__` 返回 `None`。
-- 纯数据按用途选 `dataclass`、`TypedDict` 或明确类型；`TypedDict` 和普通类型注解不做运行时校验。函数默认参数不用可变容器，dataclass/Pydantic 的可变字段默认值用 factory。
-- HTTP、配置和第三方返回等外部边界使用现有 Pydantic v2 schema；使用与锁定版本匹配的 `model_validate` / `model_dump`。已通过相同信任边界的内部对象不逐层重复验证。
-- 明确空值、长度、枚举和未知字段策略；需要拒绝强制转换的字段采用严格校验，但不全局机械开启 strict 破坏现有 UUID/日期的 JSON 输入契约。
-- `None` 判断与 `0`、空字符串、空集合区分。协议时间使用带时区值；精确金额用 Decimal 或约定的最小单位整数，序列化与舍入由提供方 schema 明确。
+- 模块、函数和变量用 `snake_case`，类用 `PascalCase`，常量用 `UPPER_SNAKE_CASE`。私有实现用 `_` 前缀。显式导入，避免 `import *`。
+- 公开函数、Protocol 和可替换依赖标明参数与返回类型，`__init__` 返回 `None`。局部类型清楚时可依赖推导，跨模块契约不要用裸 `Any` 或无约束 `dict`。
+- 纯数据按用途选择 `dataclass`、`TypedDict` 或明确类型。函数默认参数不用可变容器，dataclass 和 Pydantic 的可变字段用 `default_factory`。
 
-## IO 与生命周期
+## 数据校验
 
-- 纯规则不读取环境变量或网络；配置和 client 由服务入口/工厂注入。新增连接池、文件和 client 要有关闭路径；包导入、schema 导出和离线测试不得发起外部调用。
-- 同步调用保持在同步边界；普通 helper 不会仅因被 async handler 调用就自动卸载阻塞 IO。需要异步时明确执行模型，不混用同步 Session 和异步路由来假装并发。
-- 并发任务不共享可变事务会话，连接不跨进程复用；并发与重试有界。AI Worker 的同连接保护是具体协议，不得按一般连接池建议拆散，见 [恢复规范](../ai-service/standards/checkpoint-and-effects.md)。
-- 捕获能处理的具体异常，在转换时保留原因；广义异常仅留在明确的最外层隔离/记录边界，不伪造成功，不吞取消或框架控制信号。安全日志规则见 [公共配置](README.md#配置与运行环境)。
+HTTP、配置和第三方响应等外部边界使用现有 Pydantic v2 schema，按锁定版本调用 `model_validate` 和 `model_dump`。`TypedDict` 和类型注解不做运行时校验。同一信任边界内已验证的对象无需逐层重验。
 
-## 格式与适配
+明确可空性、长度、枚举和额外字段的处理方式。需要拒绝类型转换的字段单独启用严格校验，保留 UUID、日期等现有 JSON 输入契约。区分 `None`、`0`、空字符串和空集合。协议时间带时区，精确金额用 `Decimal` 或约定的最小单位整数，序列化与舍入由提供方 schema 明确。
 
-空格、引号、行宽和 import 检查以所在服务 Ruff 配置为准；最低 Python 与依赖版本以本端 `pyproject.toml` / lockfile 为准。公共文档不再维护一份版本表，不为风格统一修改无关文件或新增类型检查器。
+## I/O 与生命周期
 
-backend 的 SQLAlchemy Session、Service 事务、HTTP 错误见 [后端规则](../backend/standards/python-development.md)；ai-service 的 psycopg/Saver、Node 和控制信号见 [AI 规则](../ai-service/standards/python-development.md)。
+- 纯规则不读取环境或访问网络。配置和客户端由入口或工厂注入，为连接池、文件和客户端提供关闭路径。包导入、schema 导出和离线测试不得发起外部调用。
+- 同步 I/O 留在同步执行边界。`async def` 直接调用同步函数仍可能阻塞。改用异步时一起核对驱动、会话、资源释放和异常处理。
+- 并发任务不共享可变事务会话，连接不跨进程复用，并发和重试均设上限。单个 AI Worker 的[同连接保护](../ai-service/standards/checkpoint-and-effects.md#当前必须保持的不变量)须保持完整。
+- 捕获能够处理的具体异常，转换时保留原因。最外层隔离或记录边界才使用宽泛捕获，不能吞掉取消或框架控制信号。日志遵循[公共配置](README.md#配置与运行环境)。
 
-依据：[PEP 8](https://peps.python.org/pep-0008/)（语言命名与一致性）、[Pydantic strict mode](https://docs.pydantic.dev/latest/concepts/strict_mode/)（边界校验差异）、[FastAPI 并发](https://fastapi.tiangolo.com/async/)（同步/异步执行边界）。采用其中相关原则，工程配置与现有兼容契约仍是本仓库落地依据。
+## 项目适配
+
+格式和导入检查以本端 Ruff 配置为准，版本查 `pyproject.toml` 和锁文件。无需为统一风格新增类型检查器。后端的 Session 与 ORM 见[后端实现](../backend/standards/python-development.md)，AI 的执行依赖与恢复数据见 [AI 实现](../ai-service/standards/python-development.md)。
+
+命名、严格校验和执行边界分别参考 [PEP 8](https://peps.python.org/pep-0008/)、[Pydantic strict mode](https://docs.pydantic.dev/latest/concepts/strict_mode/) 与 [FastAPI 并发](https://fastapi.tiangolo.com/async/)，应用时保留现有契约。

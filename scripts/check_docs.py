@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check active navigation and traceability, not semantic architecture correctness."""
+from collections import Counter
 from pathlib import Path
 import re
 import sys
@@ -7,6 +8,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT_DESIGN_DIRS = ("frontend/design", "miniprogram/design")
+MARKDOWN_LINK = re.compile(r'(?<!\\)!?\[[^\]\n]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
 
 
 def active_files(root: Path) -> list[Path]:
@@ -20,18 +22,117 @@ def active_files(root: Path) -> list[Path]:
     return sorted(p for p in files if "archive" not in p.relative_to(root).parts)
 
 
-def link_errors(root, path):
+def _markdown_body(path: Path) -> str:
+    """Skip fenced examples while retaining line numbers for diagnostics."""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    fence = None
+    for index, line in enumerate(lines):
+        marker = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
+        if marker:
+            marks, rest = marker.groups()
+            if fence is None:
+                fence = marks
+            elif marks[0] == fence[0] and len(marks) >= len(fence) and not rest.strip():
+                fence = None
+        if marker or fence:
+            lines[index] = "\n"
+    return "".join(lines)
+
+
+def _navigation_text(path: Path) -> str:
+    # 行内代码可以用作链接文字，但其中的链接示例和注释标记不参与导航。
+    text = re.sub(
+        r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)",
+        lambda match: match.group().replace("[", " ").replace("<", " "),
+        _markdown_body(path),
+    )
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+def _issue_anchors(text: str) -> Counter[str]:
+    return Counter(re.findall(r"^#{1,6}[ \t]+(ISS-\d+)[ \t]*$", text, re.M))
+
+
+def _issue_redirect_errors(text: str, archive: Counter[str]) -> list[str]:
+    """Only index rows and archive redirects must retain their original ID."""
     errors = []
-    text = re.sub(r"```.*?```", "", path.read_text(), flags=re.S)
-    for target in re.findall(r"\[[^\]]*\]\(([^\s)]+)(?:\s+\"[^\"]*\")?\)", text):
+    indexed = Counter()
+    entries = set()
+    redirects = set()
+    for section in re.split(r"^##[ \t]+", text, flags=re.M)[1:]:
+        heading, _, body = section.partition("\n")
+        heading = heading.strip()
+        if heading == "问题索引":
+            for line in body.splitlines():
+                cell, separator, _ = line.lstrip().removeprefix("|").partition("|")
+                label = re.search(r"\bISS-\d+\b", cell)
+                if not separator or not label:
+                    continue
+                issue = label.group()
+                indexed[issue] += 1
+                expected = f"#{issue.lower()}"
+                link = MARKDOWN_LINK.fullmatch(cell.strip())
+                target = link.group(1) if link and not link.group().startswith("!") else None
+                if target not in {expected, "issues.md" + expected, "./issues.md" + expected}:
+                    errors.append(f"repairs/issues.md: {issue} index must link to {expected}")
+        elif heading in {"当前问题", "已归档问题"}:
+            for entry in re.split(r"^###[ \t]+", body, flags=re.M)[1:]:
+                title, _, content = entry.partition("\n")
+                issue = title.strip()
+                if not re.fullmatch(r"ISS-\d+", issue):
+                    continue
+                entries.add(issue)
+                if heading == "当前问题":
+                    continue
+                redirects.add(issue)
+                expected = f"issues.archive.md#{issue.lower()}"
+                targets = {
+                    link.group(1).removeprefix("./") for link in MARKDOWN_LINK.finditer(content)
+                    if not link.group().startswith("!")
+                }
+                if expected not in targets:
+                    errors.append(f"repairs/issues.md: {issue} must link to {expected}")
+    for issue in sorted(entries):
+        if indexed[issue] != 1:
+            errors.append(f"repairs/issues.md: expected one index row for {issue}")
+    for issue in sorted(archive.keys() - redirects):
+        errors.append(f"repairs/issues.md: missing redirect for archived {issue}")
+    return errors
+
+
+def link_errors(root: Path, path: Path) -> list[str]:
+    errors = []
+    text = _navigation_text(path)
+    repository = root.resolve()
+    current = path.resolve()
+    issue_anchors: dict[Path, Counter[str]] = {}
+    if current == repository / "repairs" / "issues.md":
+        archive = current.with_name("issues.archive.md")
+        if archive.is_file() and archive.resolve().is_relative_to(repository):
+            issue_anchors[archive] = _issue_anchors(_navigation_text(archive))
+        errors.extend(_issue_redirect_errors(text, issue_anchors.get(archive, Counter())))
+    for target in MARKDOWN_LINK.findall(text):
         parsed = urlsplit(target.strip("<>"))
-        if parsed.scheme or parsed.netloc or not parsed.path:
+        if parsed.scheme or parsed.netloc:
             continue
-        destination = (path.parent / unquote(parsed.path)).resolve()
-        if not destination.is_relative_to(root.resolve()):
+        destination = (path.parent / unquote(parsed.path)).resolve() if parsed.path else current
+        if not destination.is_relative_to(repository):
             errors.append(f"{path.relative_to(root)}: link escapes repository: {target}")
         elif not destination.exists():
             errors.append(f"{path.relative_to(root)}: broken link: {target}")
+        elif (
+            destination.parent == repository / "repairs"
+            and destination.name in {"issues.md", "issues.archive.md"}
+            and re.fullmatch(r"iss-\d+", parsed.fragment)
+        ):
+            # 原 ID 和归档链接都必须指向唯一的问题标题。正文示例不生成锚点。
+            if destination not in issue_anchors:
+                body = text if destination == current else _navigation_text(destination)
+                issue_anchors[destination] = _issue_anchors(body)
+            if issue_anchors[destination][parsed.fragment.upper()] != 1:
+                errors.append(
+                    f"{path.relative_to(root)}: missing or duplicate issue anchor: {target}"
+                )
     return errors
 
 
@@ -53,17 +154,9 @@ def prose_errors(root: Path, path: Path) -> list[str]:
         r"|本次维护(?:范围|记录)|上一(?:版|轮)\s*PR"
         r"|(?:cite|filecite|memcite)|^\s*(?:User|Assistant|用户|助手)\s*[:：])"
     )
-    errors, fence = [], None
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        marker = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
-        if marker:
-            marks, rest = marker.groups()
-            if fence is None:
-                fence = marks
-            elif marks[0] == fence[0] and len(marks) >= len(fence) and not rest.strip():
-                fence = None
-            continue
-        if fence is None and residue.search(line):
+    errors = []
+    for number, line in enumerate(_markdown_body(path).splitlines(), 1):
+        if residue.search(line):
             errors.append(f"{rel}:{number}: conversation residue in long-lived documentation")
     return errors
 

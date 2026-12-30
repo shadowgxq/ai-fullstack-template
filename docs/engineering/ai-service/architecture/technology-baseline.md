@@ -1,41 +1,29 @@
-# AI Service 技术基线
+# AI 服务技术基线
 
-本文维护工程选型及能力落地边界；系统职责和扩展设计分别见 [系统架构](../../../architecture/README.md) 与 [Runtime 目标设计](../../../architecture/ai-service/agent-runtime-architecture.md)。实际版本以本仓库配置和 lockfile 为准。
+API 和 Worker 从同一个 `ai_service` 包启动，在两个进程中运行。服务用 PostgreSQL 保存 Run、命令、事件和 Checkpoint。进程与存储的选择见 [ADR-0001](../../../architecture/ai-service/decisions/0001-processes-and-storage.md)。
 
 ## 当前采用的技术
 
-| 领域 | 本仓库基线 | 事实源 |
-|---|---|---|
-| Python / 包管理 | Python 3.12 开发基线；单个 `ai_service` 包，uv 管理独立依赖与锁 | [.python-version](../../../../ai-service/.python-version)、[pyproject.toml](../../../../ai-service/pyproject.toml)、[uv.lock](../../../../ai-service/uv.lock) |
-| 包入口 / 离线自检 | `ai-service` console script 与 module 入口；显式 api/worker/migrate/check | [cli.py](../../../../ai-service/src/ai_service/cli.py)、[diagnostics.py](../../../../ai-service/src/ai_service/diagnostics.py) |
-| API / 配置 | FastAPI、Pydantic DTO、pydantic-settings；Uvicorn 工厂入口 | [app.py](../../../../ai-service/src/ai_service/api/app.py)、[schemas.py](../../../../ai-service/src/ai_service/api/schemas.py)、[config.py](../../../../ai-service/src/ai_service/config.py) |
-| 注册 / 执行注入 | 框架无关 WorkflowRunner + 显式静态注册；当前只开放 `echo.v1` | [runtime.py](../../../../ai-service/src/ai_service/agent_core/runtime.py)、[bootstrap.py](../../../../ai-service/src/ai_service/bootstrap.py) |
-| 编排 | LangGraph `StateGraph`；确定性 echo，开始/恢复使用显式 sync durability | [echo.py](../../../../ai-service/src/ai_service/workflows/echo.py) |
-| 应用存储 | 同步 psycopg；PostgreSQL Run、Command Queue、事件表 | [store.py](../../../../ai-service/src/ai_service/infrastructure/store.py) |
-| Checkpoint | 同步 `PostgresSaver`；与 Worker 锁和应用写入共享同一连接 | [worker.py](../../../../ai-service/src/ai_service/worker.py) |
-| 应用迁移 | 版本化 SQL + checksum；Checkpoint 表另由 `saver.setup()` 管理 | [migrate.py](../../../../ai-service/src/ai_service/infrastructure/migrate.py) |
-| 本地环境 | Docker Compose；PostgreSQL 16；API / Worker 同包、不同进程 | [Compose](../../../../compose.yml)、[AI Dockerfile](../../../../ai-service/Dockerfile) |
-| 日志 | Worker JSON formatter 与上下文字段 allowlist；未接远端 tracing | [logging.py](../../../../ai-service/src/ai_service/infrastructure/logging.py) |
-| 验证 | pytest、Ruff、HTTPX/TestClient；真实 PostgreSQL、独立 CLI 进程、安装 wheel 后自检与仓库级检查 | [AI Makefile](../../../../ai-service/Makefile)、[CI](../../../../.github/workflows/verify.yml) |
+| 领域 | 实现与版本来源 |
+|---|---|
+| Python 与依赖 | 开发基线 [Python 3.12](../../../../ai-service/.python-version)，uv 管理 [pyproject.toml](../../../../ai-service/pyproject.toml) 和 [uv.lock](../../../../ai-service/uv.lock) |
+| 进程入口 | [CLI](../../../../ai-service/src/ai_service/cli.py) 支持 console script 和 module，显式选择 `api`、`worker`、`migrate` 或 [`check`](../../../../ai-service/src/ai_service/diagnostics.py) |
+| API | Uvicorn 加载 [FastAPI 工厂](../../../../ai-service/src/ai_service/api/app.py)，Pydantic 定义 [DTO](../../../../ai-service/src/ai_service/api/schemas.py)，pydantic-settings 解析[配置](../../../../ai-service/src/ai_service/config.py) |
+| 编排 | [WorkflowRunner](../../../../ai-service/src/ai_service/agent_core/runtime.py) 按[静态注册表](../../../../ai-service/src/ai_service/bootstrap.py)分派，LangGraph `StateGraph` 执行 [echo](../../../../ai-service/src/ai_service/workflows/echo.py) |
+| 持久化 | [Store](../../../../ai-service/src/ai_service/infrastructure/store.py) 使用同步 psycopg 和[版本化 SQL](../../../../ai-service/src/ai_service/infrastructure/migrate.py)。[Worker](../../../../ai-service/src/ai_service/worker.py) 注入 `PostgresSaver` |
+| 本地环境 | [Compose](../../../../compose.yml) 配置 PostgreSQL 16，两个进程共用 [AI 镜像](../../../../ai-service/Dockerfile)。AI 命令队列不依赖 Redis |
+| 检查 | [Makefile](../../../../ai-service/Makefile) 提供 Ruff、pytest 和离线自检。[CI](../../../../.github/workflows/verify.yml) 另验安装包。当前未配置 mypy、pyright 或 `typecheck` |
 
-API 的同步数据库路径使用普通 `def`；`async def` 路径不得直接执行阻塞 I/O。改用异步须一起验证驱动、Saver、资源生命周期、事务与失锁恢复。
-
-AI 服务使用同步 psycopg 和版本化 SQL，不采用 backend 的 SQLAlchemy/Alembic；全栈环境中的 Redis 不是 AI 任务队列。持久化选型变更需经过 ADR 与兼容性验证。
+直接导入的第三方包要声明为直接依赖，升级同步锁文件。异步改造需一起验证驱动、Saver、资源释放、事务和失锁恢复。
 
 ## 能力状态与启用条件
 
-| 状态 | 能力 | 实现约束 |
+| 状态 | 能力 | 接入或修改时 |
 |---|---|---|
-| 已有实现 | 包入口、静态注册与注入、服务认证、受信 scope、创建幂等、JSON 事件轮询、单 Worker、Checkpoint 恢复、Worker JSON 日志 | 扩展现有代码和测试；离线自检不等于数据库就绪，验证结论须有实际执行证据 |
-| 目标能力，尚未实现 | Operation Ledger、预算、`unknown`、ModelPort、ToolRegistry、Artifact Store | 完成持久化、安全和回归后，才能接有副作用的外部调用 |
-| 目标能力，尚未实现 | 人工回答、取消、修订、SSE、不可变审核发布 | 先定义契约及状态迁移；框架支持不等于 HTTP 服务已接入 |
-| 按需扩展 | LangChain 模型适配、供应商 SDK、Langfuse、MCP、RAG、Planner、多 Agent、缓存/长期记忆 | 按实际需求选择依赖和实现，不作为初始化前置 |
-| 另需架构决策 | 多 Worker、分机存储、异步栈、消息队列或 ORM 迁移 | 更新 ADR、兼容方案与故障测试 |
+| 已实现 | `echo.v1`、服务认证、配置指定的 scope、幂等创建、JSON 事件轮询、单 Worker、Checkpoint 恢复、Worker JSON 日志 | 沿用现有入口和[对应测试](../testing/testing-and-evals.md) |
+| 目标设计 | Operation Ledger、预算、`unknown`、ModelPort、ToolRegistry、Artifact Store | 外部调用前先落实授权、持久化和恢复验证 |
+| 目标设计 | 人工回答、取消、修订、SSE、不可变审核发布 | 先定义契约和状态迁移，再接入存储、API 和消费者 |
+| 按需选择 | 供应商 SDK、LangChain 适配、Langfuse、MCP、RAG、Planner、多 Agent、缓存与长期记忆 | 按任务核对[权限、依赖与上下文](../standards/model-and-tools.md) |
+| 需另作架构决策 | 多 Worker、分机存储、异步栈、更换队列或引入 ORM | 更新 ADR、兼容方案和故障测试 |
 
-`WorkflowRunner` 只负责注册分派，不包含长期执行或外部副作用管理。安装与验证入口见 [AI README](../../../../ai-service/README.md)。
-
-新增直接 import 的第三方包必须声明为直接依赖，不依赖 transitive dependency 偶然存在。依赖升级同步 lockfile；规范正文不维护第二套补丁版本列表。当前没有项目级 mypy/pyright 检查或 `typecheck` 命令。
-
-## 技术参考
-
-[参考架构第 3–4 节](https://github.com/shadowgxq/company-lens/blob/e41624299139f80db513ed2dfe4a8fe0112fa233/docs/architecture/ai-architecture.md) 与 [工程方式第 4–7 节](https://github.com/shadowgxq/company-lens/blob/e41624299139f80db513ed2dfe4a8fe0112fa233/docs/engineering/ai-development-standard.md) 提供单包 API/Worker、受控调用和分层验证的设计参考。来源固定到提交版本，仅用于追溯，不是运行依赖；本仓库的三端结构、同步栈和同连接保护以以上基线为准。
+[Runtime 扩展设计](../../../architecture/ai-service/agent-runtime-architecture.md)说明目标能力之间的关系。设计来源可追溯到 company-lens 的[架构第 3–4 节](https://github.com/shadowgxq/company-lens/blob/e41624299139f80db513ed2dfe4a8fe0112fa233/docs/architecture/ai-architecture.md)和[工程规范第 4–7 节](https://github.com/shadowgxq/company-lens/blob/e41624299139f80db513ed2dfe4a8fe0112fa233/docs/engineering/ai-development-standard.md)。本仓库独立维护依赖和同连接保护。

@@ -1,41 +1,23 @@
-# Component Definition
+# Web 组件 API
 
-单个组件的 API、行为、数据边界和 shared primitive 契约。
+[组件治理](../components/components.md)决定是否新增和放在哪一层。本页规定组件对调用方暴露的接口。
 
-复用、层级和清单见 [组件治理](../components/components.md)；React 状态、Effect、请求缓存与防重复 action 的唯一细则见 [React 规则](react-patterns.md)。
+## 属性与事件
 
-## 组件 API
+- 默认用函数组件，类型命名为 `ComponentNameProps`。事件用 `onXxx`，内部处理函数用 `handleXxx`。
+- 自定义布尔属性遵循[公共命名](../../common/code-quality.md#变量与函数)。继承 DOM、Radix 或 DayPicker 时保留 `disabled`、`open`、`checked` 等原名。
+- 互斥变体使用 `variant`、`size`、`tone` 等有明确取值的属性。用命名 union 表示选项，从同一类型来源派生标签和样式映射。
+- 复杂内容优先使用 `children`、具名子组件或 render prop。可复用组件把 `className` 传给根元素，需要访问 DOM 时按场景透传 ref。
+- 受控模式用 `value/onChange` 等成对接口，非受控模式用 `defaultValue` 等初值。避免同时维护两份可写状态。
 
-- 命名与类型遵循 [前端编码](frontend-development.md)；Props 类型用 `ComponentNameProps`，默认 function component。可复用组件支持 `className` 透传到 root。
-- 事件 props 用 `onXxx`；内部 handler 用 `handleXxx`。
-- 自定义 Boolean props 按 [编码规范](frontend-development.md) 命名；继承 DOM、Radix、DayPicker API 时保留 `disabled`、`open`、`checked` 等原名，不为命名规则包装一套同义 props。
-- 多变体组件用 `variant`、`size`、`tone` 等枚举 props，避免多个互斥 Boolean。
-- 枚举 props 使用命名 union type；可选值、label、样式映射从同一 typed source 派生。
-- 复杂内容优先用 `children`、具名子组件或 render prop，不用大量 string props 拼 UI。
-- 可控/非可控边界要清楚，避免 `value/onChange` 与 `defaultValue` 混成隐式双状态源。
-- shared UI 需要 DOM 能力时按场景支持 ref 透传。
+## 交互与数据
 
-## 组件行为
+组件接收展示所需的数据和事件。共享控件负责焦点、键盘和状态呈现。提交、导航、提示文案和结果解释留给调用它的功能模块。
 
-- 状态、语义元素、可访问名称、重复触发、焦点与键盘要求只在 [UI 状态](accessibility-and-ui-states.md) 维护。
-- 接收 `onSubmit`、`onConfirm`、`onSave` 的组件由调用方持有 mutation 状态；组件通过明确状态 API 展示并阻止重复交互，不自行推断请求成功。
-- 复用前核对真实状态参数，不把 `isPending` 或 `loading` 当成每个组件都支持的 props。
-- render、派生状态与草稿重置遵循 [React 规则](react-patterns.md#状态与-effect)，不在本页重复定义。
+例如，表单将 mutation 状态映射到 [Button](../../../../frontend/src/shared/ui/button.tsx) 的 `loading`，统一由 [`onSubmit`](react-patterns.md#交互边界)检查能否提交。其他控件按实际导出传参，不假定都接受 `loading` 或 `isPending`。字段错误、焦点恢复和不可用状态见 [UI 状态](accessibility-and-ui-states.md)。
 
-## 数据边界
+## 样式与组合
 
-- 组件接收 UI-ready 数据与事件，query/mutation 的状态归属按 [请求与缓存](react-patterns.md#请求与缓存) 执行。
-- feature action 可编排 toast/导航；shared UI 只报告事件，不能假设产品成功文案或目标路由。
-
-## UI Primitive
-
-- 控件选择和必要封装按 [组件治理](../components/components.md#决策顺序)，不另定义复用顺序。
-- shared UI 以稳定 API 封装可访问性、尺寸与状态；业务层不依赖内部实现细节，也不把业务决策传为底层开关。
-- 原生/第三方能力与实际包装 API 保持一致，不因规范列举一种能力而臆造所有控件的参数。
-
-## 样式
-
-- Token 选择见 [政策](../../../../frontend/design/tokens.md)，样式入口和运行接线见 [主题指南](../guides/theming-and-i18n.md)。
-- class 从结构语义命名，例如 `.root`、`.header`、`.content`、`.footer`、`.action`。
-- 颜色、间距、圆角、字体优先 token；状态样式优先基于 `data-state`、`aria-invalid`、`disabled`。
-- root element 不承担外部间距；外部布局由调用方或布局容器控制。
+- 颜色、间距、圆角和字体遵循 [Token 政策](../../../../frontend/design/tokens.md)。状态样式优先使用 `data-state`、`aria-invalid` 和 `disabled`，接线见[主题指南](../guides/theming-and-i18n.md)。
+- 局部类名表达结构，如 `.root`、`.header`、`.content` 和 `.action`。组件控制内部间距，外部布局和间距由调用方控制。
+- 图标、输入框和操作组合成一个输入控件时，共用外框与焦点反馈。内部按钮保留独立的可访问名称和键盘操作。普通字段沿用原控件的默认样式。

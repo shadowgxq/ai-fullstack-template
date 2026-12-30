@@ -1,64 +1,41 @@
-# API 与错误契约
+# 后端 API 与错误处理
 
-接口形状、统一响应、异常处理、状态码、鉴权的硬规则。适用范围：`app/`（FastAPI）。
-各层怎么写看 [layer-definition.md](./layer-definition.md)；配置 / JWT / 中间件看 [infrastructure.md](./infrastructure.md)。
+公开字段由路由和 Pydantic schema 定义，跨端语义见[契约](../../../contracts/README.md)。本页说明如何把业务结果映射为 HTTP 响应。
 
-## RESTful 风格
+## 路由与校验
 
-- 统一前缀 `/api/v1`（在 `main.py` `include_router(prefix="/api/v1")`）；新版本接口开 `/api/v2` 并行，不破坏旧版。
-- 资源用名词复数与动作子路径：`POST /auth/register`、`POST /auth/login`、`GET /auth/me`、`POST /auth/logout`。
-- 方法语义：`GET` 查、`POST` 增 / 动作、`PUT`/`PATCH` 改、`DELETE` 删；查询过滤走 query 参数，不塞进路径。
-- 路由按资源域分模块、各带 `tags`，OpenAPI（`/docs`）即接口事实源。
+- 按资源域定义 `APIRouter` 和 `tags`，在 [main.py](../../../../backend/main.py) 中用 `include_router` 统一注册到 `/api/v1`。不兼容的新版本使用独立前缀，如 `/api/v2`，保留受支持的旧接口。
+- 资源路径用复数名词，动作使用子路径。`GET` 查询，`POST` 创建或执行动作，`PUT` 和 `PATCH` 更新，`DELETE` 删除。过滤条件放在 query 参数中。
+- 用 Path、Query 和 Body schema 声明类型、长度和范围。跨字段业务规则与资源授权按[分层规范](layer-definition.md)在实际操作处检查。
+- 时间使用带时区的 ISO 8601，布尔值使用布尔类型，金额遵循提供方的精度和序列化约定。
 
-## 统一响应
+## 业务响应
 
-业务 API 返回统一信封；`/health`、`/ready` 与 OpenAPI 为运维/协议例外：
+业务路由声明 `response_model=ApiResponse[T]`，通过 [`success_response`](../../../../backend/app/schemas/response.py) 返回 `code=0` 的响应。结构化数据用 Pydantic `BaseModel` 声明 `snake_case` 字段，路由只映射允许公开的内容。禁止直接返回 ORM 对象。`/health`、`/ready` 和 OpenAPI 使用各自的协议。
 
-```json
-{ "code": 0, "message": "success", "data": { } }
-```
+需要分页时，在 `schemas/response.py` 定义 `Paginated[T]`，包含 `list`、`total`、`page` 和 `page_size`，再包入 `ApiResponse`。分页由 service 编排，当前模板未内置该类型。
 
-- 成功 `code=0`；路由标 `response_model=ApiResponse[T]`，用 `success_response(data=...)` 返回，不手拼 dict。
-- `ApiResponse[T]` 与 `success_response` 定义在 `schemas/response.py`；出参用 Pydantic `BaseModel`（snake_case），不返回裸 ORM 对象。
-- 若需分页：在 `schemas/response.py` 增补 `Paginated[T]`（`list/total/page/page_size`）再包进 `ApiResponse`；分页逻辑放 service，不写进路由。（当前模板未内置分页，按需扩展。）
+## 错误映射
 
-## 错误处理
+业务失败抛出 [`BusinessException`](../../../../backend/app/core/exceptions.py) 或其子类，指定业务码、可公开的消息和 HTTP 状态，默认 HTTP 400。新增错误在同一模块分配业务码，由[统一处理器](../../../../backend/app/core/exception_handlers.py)返回对应的非成功 HTTP 状态。路由、service 和 repository 不手写错误字典或直接抛 `HTTPException`。
 
-- 业务错误抛 `core/exceptions.BusinessException` 及子类，由 `main.py` 注册的 exception handler 统一转 `{code,message,data:null}`。`BusinessException(code, message, status_code)` 三要素：业务 `code`、用户可读 `message`、HTTP `status_code`。
-
-| 异常 | 业务 code（示例） | HTTP | 场景 |
+| 来源 | HTTP | 业务码 | 场景 |
 |---|---|---|---|
-| `BusinessException` | 自定义 | 自定义（默认 400） | 通用业务失败基类 |
-| `UsernameAlreadyExistsException` | 40001 | 400 | 注册用户名已存在 |
-| `LoginFailedException` | 40101 | 401 | 用户名或密码错误 |
-| `TokenRevokedException` | 40102 | 401 | token 已登出（黑名单）|
-| `LoginLockedException` | 42901 | 429 | 登录失败过多，暂时锁定 |
-| `RequestValidationError` | 42200 | 422 | 入参校验失败（FastAPI 抛，统一兜底）|
-| `StarletteHTTPException` | status×100 | 原状态码 | HTTP 异常兜底 |
-| `AuthDependencyUnavailable` | 50301 | 503 | 安全依赖不可用，不能放行或宣称登出成功 |
-| 未捕获 `Exception` | 50000 | 500 | 兜底，不泄露堆栈 |
+| `UsernameAlreadyExistsException` | 400 | 40001 | 用户名已存在 |
+| `LoginFailedException` | 401 | 40101 | 用户名或密码错误 |
+| `TokenRevokedException` | 401 | 40102 | 凭证已撤销 |
+| `LoginLockedException` | 429 | 42901 | 登录失败次数过多 |
+| `RequestValidationError` | 422 | 42200 | 请求字段校验失败 |
+| `AuthDependencyUnavailable` | 503 | 50301 | 无法检查或保存认证所需状态 |
+| `StarletteHTTPException` | 原状态 | 状态码 × 100 | 框架 HTTP 错误，保留原响应头 |
+| 未捕获异常 | 500 | 50000 | 只返回通用错误消息 |
 
-- **不在路由 / service / repository 里裸抛 `HTTPException` 或返回错误字典**；统一走 `BusinessException`，新增错误类型补到 `core/exceptions`（分配一个业务 `code`）。
-  - 例外：`api/dependencies` 的鉴权依赖沿用现有 `HTTPException(401)` 表达凭证无效，属框架依赖层惯例；业务层一律用 `BusinessException`。
-- 错误 `message` 面向用户可读，不暴露内部细节、堆栈、SQL；全局 handler 会带上 `request_id` 记日志（见 [infrastructure.md](./infrastructure.md)）。
+一般错误的 `data` 为 `null`。422 只公开 `loc`、`type` 和 `msg`，过滤掉 `input` 和 `ctx`。401 保留 `WWW-Authenticate: Bearer`。响应和日志通过 `X-Request-ID` 关联。客户端如何消费字段错误见[认证与字段错误](../../../contracts/README.md#认证与字段错误)。
 
-## 状态码与数据约定
+在 `responses` 中按适用范围声明错误。共用错误由路由组声明，特有错误写在对应操作上。[认证路由](../../../../backend/app/api/v1/auth.py)从业务异常生成注册重名和登录锁定的响应模型。两者都要求 `code`、`message` 和 `data`，业务码固定，`data` 必须为 `null`。[认证回归用例](../../../../backend/tests/test_auth_api.py)将实际响应与 OpenAPI 的必填字段、取值和适用操作逐项核对。
 
-- 用合适 HTTP 状态码（200/400/401/404/422/429/503/500）配合业务 `code`，不全用 200 裹错误。
-- 时间/数量/时长/金额遵循 [公共数据语义](../../common/code-quality.md#变量与函数) 和提供方 schema；时间使用带时区 ISO 8601，布尔使用布尔。精确金额不为“全部数字”规则丢失既有序列化精度。
-- 输入形状与范围就近声明：`Query(20, ge=1, le=50)`、Path 类型、Body schema；不要重复框架校验。资源权限、跨字段业务不变量仍在 Service 实际操作边界验证，不能仅依赖 schema。
+## 认证入口
 
-## 鉴权
+[注册和登录](../../../../backend/app/api/v1/auth.py)接收 JSON。受保护的请求通过 `Authorization: Bearer <token>` 传递凭证，OpenAPI 声明 HTTP Bearer。读取当前用户使用 `Depends(get_current_user)`。[鉴权依赖](../../../../backend/app/api/dependencies.py)可以用 `HTTPException(401)` 表达缺失或无效的凭证。登出使用 `get_access_token` 提取凭证，再由路由解析并[执行撤销](infrastructure.md#凭证与撤销)。
 
-- 需登录的接口标注 `current_user = Depends(get_current_user)`（`api/dependencies`），从 `Authorization: Bearer <token>` 解析；失败抛 401 / `TokenRevokedException`。
-- 登录签发 JWT（带 `jti`）；登出把 `jti` 加入 Redis 黑名单，`get_current_user` 校验黑名单。JWT 配置（`secret_key`/`algorithm`/有效期）只走 `settings`；token 不记日志、不入库。
-- 登录失败限流、黑名单等细则见 [infrastructure.md](./infrastructure.md)。
-
-## 契约变更
-
-- 接口出入参变更同步更新对应 `schemas/`，并保证 `response_model` 与实际返回一致；`/docs` 是对外事实源。
-- 新增接口后确认已在 `main.py`（或 `api/v1/__init__.py`）注册，接口实际可达。
-
-422 的 `data` 是字段错误数组，每项只有 `loc/type/msg`，不得包含输入原文、密码或异常 ctx；前端错误归一化将该数组放入 `details`。
-
-登录接受 JSON 凭证，OpenAPI 使用 HTTP Bearer，而非 OAuth2 password form。用户名 1–50 字符且不能全为空白，保留已有账号名称的空格身份；密码非空且不超过 72 UTF-8 字节，不截断。401 保留 `WWW-Authenticate: Bearer`。安全 Redis 故障返回 503，不能降级为未撤销/未限流。
+接口变化时同步请求和响应 schema、错误声明及直接消费者。核对 `/docs` 中的定义和 HTTP 实际响应，按[契约说明](../../../contracts/README.md)导出并校验快照。

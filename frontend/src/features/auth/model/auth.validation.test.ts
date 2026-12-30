@@ -22,4 +22,13 @@ describe('actual backend credential limits', () => {
     expect(validateUsername('  ')).not.toBeNull();
     expect(validateUsername('alice_9f2c')).toBeNull();
   });
+
+  it('matches backend blank checks without trimming existing account names', () => {
+    for (const separator of '\u001c\u001d\u001e\u001f\u0085') {
+      expect(validateUsername(' ' + separator)).toBe('USERNAME_INVALID');
+    }
+    expect(validateUsername('\ufeff')).toBeNull();
+    expect(validateUsername('a'.repeat(49) + ' ')).toBeNull();
+    expect(validateUsername('a'.repeat(50) + ' ')).toBe('USERNAME_INVALID');
+  });
 });

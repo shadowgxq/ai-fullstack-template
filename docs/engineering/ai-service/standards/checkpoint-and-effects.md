@@ -1,51 +1,41 @@
 # Checkpoint、事务与副作用
 
-现有持久化规则由 [worker.py](../../../../ai-service/src/ai_service/worker.py)、[store.py](../../../../ai-service/src/ai_service/infrastructure/store.py) 与 [真实数据库测试](../../../../ai-service/tests/test_postgres.py) 共同约束。扩展设计依据 [ADR-0002](../../../architecture/ai-service/decisions/0002-ledger-and-checkpoint.md)，不是已落地声明。
-
 ## 当前必须保持的不变量
 
-- Run 与待执行命令同事务写入；应用状态与对应事件同事务更新。不能先返回创建成功，再尝试写队列。
-- 当前使用数据库级单 Worker 会话锁，不是已经支持多 Worker 的 per-Run claim/fencing。Worker 锁、`PostgresSaver(connection)` 和应用写入共用同一 psycopg 连接。
-- 同连接不等于同事务：Checkpoint 与应用状态独立提交。保留短事务，不把网络请求、整个 workflow 或等待人工回答包进事务。
-- 连接丢失后旧执行者必须停止推进；不得自动换一条 Saver 连接继续写。释放 Worker 锁前完成当前图调用的写入收尾。
-- 应用结果只按合法状态迁移发布，已完成结果不可覆盖。重启先查同一 Run 的 Checkpoint，不新建 thread 来伪装恢复。
+[Worker](../../../../ai-service/src/ai_service/worker.py) 通过 PostgreSQL 会话锁保证同一数据库只有一个执行者。锁、`PostgresSaver(connection)` 和应用写入共用同一条 psycopg 连接。连接丢失后旧执行者必须停止，禁止另开 Saver 连接续写。释放锁前要等当前图完成写入。
 
-现有 echo 使用 `thread_id = run_id`，开始与恢复均显式设置 `durability="sync"`。已有 Checkpoint 的输入必须先与冻结输入比较，不匹配时拒绝推进；没有状态则开始、有待执行节点则恢复、已完成则读取已保存结果。这只覆盖确定性链路，不能因为有 `snapshot.next` 就自动恢复未来的人工等待或新错误状态。
+Checkpoint 与应用状态各自提交。[Store](../../../../ai-service/src/ai_service/infrastructure/store.py) 用短事务保护以下操作，事务内不执行整张图、外部请求或人工等待。
+
+| 操作 | 同一事务内完成 | 重复或中断时 |
+|---|---|---|
+| `create` | 写入 Run、命令和 `queued` 事件 | 同一 scope 下，同键同请求返回原 Run，内容不同则冲突 |
+| `claim_next` | 首次领取时改为 `running`，递增序号并写事件 | 重启可再次领取仍有命令的 `running` 任务，不重复写开始事件 |
+| `finish` | 仅从 `running` 写入结果或错误、终态事件并删除命令 | 已结束的 Run 不可覆盖 |
+
+执行图时发生 `psycopg.Error`，Worker 抛出异常并保留待处理命令。当前 echo 的其他执行异常以 `execution_failed` 结束。发生故障时先核对命令、状态、事件和 Checkpoint，勿直接创建新 Run。
+
+[echo 恢复](../../../../ai-service/src/ai_service/workflows/echo.py) 固定 `thread_id = run_id`。已有状态先核对冻结输入，不匹配就拒绝。没有状态时从输入开始，有待执行节点时以 `None` 恢复，两者都显式使用 `durability="sync"`。图已结束时直接读取结果。三条路径都校验返回文本与输入一致。因此在最后一次 Checkpoint 后、`finish` 前崩溃，重启仍能发布原结果。该判断仅适用于确定性 echo。
 
 ## 迁移与兼容
 
-应用 SQL 迁移按版本追加，已应用文件不能修改 checksum；Checkpoint 内部 DDL 交由所选 Saver 管理。应用迁移与 `saver.setup()` 分开执行，不在 API import、请求或自动启动路径中建表，见 [迁移入口](../../../../ai-service/src/ai_service/infrastructure/migrate.py)。
+[迁移入口](../../../../ai-service/src/ai_service/infrastructure/migrate.py)按版本执行应用 SQL 并校验 checksum。已应用的文件保持不变，变更追加新版本。Checkpoint 内部表由 `saver.setup()` 单独初始化。
 
-改变 State、Node 名称、workflow 版本或 Saver 依赖时，说明旧 Run 可以直接恢复、需要迁移还是必须阻断；兼容结论要有旧 Checkpoint fixture 和真实数据库用例。升级不能默默清空旧状态来让测试通过。
+修改 State、Node 名称、workflow 版本或 Saver 依赖时，明确旧 Run 可以直接恢复、需要迁移还是应阻断。用旧 Checkpoint fixture 和[真实 PostgreSQL 用例](../../../../ai-service/tests/test_postgres.py)验证，保留旧状态。
 
 ## 外部副作用（扩展时）
 
-当前无 Operation Ledger / 预算实现。接入付费模型或写工具前，按以下阶段建立可验证边界：
+[ADR-0002](../../../architecture/ai-service/decisions/0002-ledger-and-checkpoint.md)区分 Checkpoint 和 Operation Ledger。按[调用恢复顺序](../../../architecture/ai-service/agent-runtime-architecture.md#外部请求中断后如何恢复)实现时，逐个验证以下提交边界。
 
-```text
-冻结 Operation 身份与 payload
-  → prepare Node 返回，并确认相应 Checkpoint 已持久化
-  → 短事务登记 attempt 与预算预留，提交
-  → 在事务外执行受控外部调用
-  → 持久化完整响应引用与已知 usage
-  → 将 response_ref 返回 workflow
-```
+1. `prepare` Node 返回稳定的操作身份、输入版本及 payload 摘要。确认对应 Checkpoint 已持久化后，下一步才可发起调用。修改内存 State 无法证明提交完成。
+2. 在短事务中登记本次 attempt 与预算预留，提交后在事务外调用。重放沿用原操作身份，新 attempt 单独编号。Run 的 `Idempotency-Key` 只约束创建请求。
+3. 保存完整响应引用与已知 usage，再返回 `response_ref`。重启先核对操作身份、输入和已存响应。供应商支持幂等键或状态查询时，由适配器核对并保留记录。
 
-不能把 SDK 调用放在 prepare Node 返回之前，或把 `state.update()` 当作 Checkpoint 已提交。需要下一步开始前完成持久化的路径，继续保持并验证显式 `durability="sync"`；它只控制 Checkpoint 写入时机，不提供供应商事务或费用幂等。模式语义见 [官方 Checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)。
+请求可能已送达但缺少响应时，将操作记为 `unknown` 并保留预留额度，禁止盲目重发。已有完整响应但费用缺失时，复用响应并单独标记费用未知。只有确认未发送且授权、预算和重试次数允许时才可重试。
 
-Operation 身份区分逻辑操作、输入版本与 attempt；重放复用同一逻辑操作，不每次随机生成新身份。公共请求 `Idempotency-Key` 不能代替每次供应商请求的副作用记录。
-
-| 恢复证据 | 处理 |
-|---|---|
-| 已持久化匹配的响应 | 复用 response_ref，不重复发请求 |
-| 能证明未发出 | 在授权、预算与有限重试策略内重新尝试 |
-| 可能已发出但无已存响应 | 记录 `unknown`，保留预算预留；先核对或人工处理，不盲重发 |
-| 供应商支持可验证幂等/状态查询 | 在 adapter 中按真实能力核对；仍保留请求与响应记录 |
-
-`unknown` 是扩展调用状态，不是当前 Run 状态枚举。Checkpoint、数据库唯一约束和供应商调用不构成分布式事务，不能承诺远端 exactly-once 或绝不重复收费。
+[同步持久化](https://docs.langchain.com/oss/python/langgraph/checkpointers)约束 Checkpoint 的写入时机。它无法让本地事务覆盖供应商调用，也无法保证只计费一次。
 
 ## 人工等待、取消与扩容（扩展时）
 
-回答绑定 Run、当前 interrupt/等待身份和输入版本，先做授权与幂等校验，再由 Worker 消费；拒绝过期回答和不匹配的继续操作。等待不能占住数据库事务；暂停是否释放执行槽必须由实际调度与恢复测试证明。
-
-取消意图与最终发布按应用事务裁定；迟到响应仍保存到调用记录，但不得绕过取消状态发布。发布先完成则不回写为取消。多 Worker 需新增 claim、heartbeat、fencing 及旧执行者隔离，不只是增加副本数。
+- 回答须绑定原 Run、当前等待身份和输入版本。应用先校验权限与幂等，拒绝过期或不匹配的回答，再由 Worker [恢复节点](workflow-and-state.md#interrupt扩展时)。等待期间释放数据库事务，另验是否释放执行槽。
+- 取消与发布按应用事务顺序裁定。先取消时，迟到响应只写调用记录。先发布时，不回写为取消。
+- 扩容前补齐按 Run 领取、心跳、fencing 和旧执行者隔离。现有会话锁只允许单 Worker。

@@ -1,16 +1,12 @@
-# 后端实现顺序
+# 新增后端资源或接口
 
-只说明本端新增资源/接口的实施顺序；需求、跨端协作与进度统一遵循 [交付流程](../../workflow/delivery.md)。`app/` 指 `backend/app/`。
+沿用[交付流程](../../workflow/delivery.md)确定的范围。已有模块能覆盖的步骤直接复用，只有涉及新存储时才增加表和迁移。
 
-| 步骤 | 产出与完成判据 |
+| 顺序 | 完成条件 |
 |---|---|
-| 1. 契约 | 明确请求/响应、错误与授权；关联根需求及直接消费者，使用独立 Pydantic schema |
-| 2. 持久化 | Model、索引和约束；生成、审查 Alembic 迁移；在测试库执行 upgrade |
-| 3. 数据访问 | Repository 只负责查询/写入，不含业务规则 |
-| 4. 业务编排 | Service 收口规则、权限与事务；核心分支有回归测试 |
-| 5. 路由装配 | 使用依赖装配 service，在 main 注册；接口在 OpenAPI 可见且实际可达 |
-| 6. 验证与同步 | 本端 `make check`；根 `make contracts` 与消费者回归；同步 tasks 证据 |
-
-已有 users 初始迁移，首次安装只 upgrade，不重复生成。新增模型须检查 Alembic/test metadata 注册；业务错误复用 BusinessException，不能在 service 中绕过统一异常契约。认证依赖 Redis 不可用时返回 503；仅非安全缓存使用可选降级。
-
-细则见 [分层](layer-definition.md)、[目录](file-organization.md)、[契约](api-and-error-contract.md)、[基础设施](infrastructure.md)、[Python](python-development.md)。
+| 1. 明确契约 | 对照需求和直接调用方，定义输入、输出、授权与错误。请求和响应分别建模，见 [API 规范](api-and-error-contract.md) |
+| 2. 准备存储 | 明确约束与索引，完成[模型注册与迁移](infrastructure.md#模型注册与迁移)，在测试库验证升级 |
+| 3. 实现存取 | repository 使用现有会话，覆盖查询条件、写入与约束 |
+| 4. 实现用例 | service 检查资源权限和业务规则，明确[事务边界](layer-definition.md#事务与正确性)，验证成功和失败分支 |
+| 5. 注册路由 | 装配依赖，在 `main.py` 注册。核对 OpenAPI，并从 HTTP 入口检查真实响应 |
+| 6. 验证和同步 | 新增接口后在 `backend/` 执行 [`make check`](../../../../backend/Makefile)，在仓库根按[跨端契约](../../../contracts/README.md)导出快照并回归直接消费者，在当前任务记录证据 |

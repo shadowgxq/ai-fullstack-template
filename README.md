@@ -1,90 +1,70 @@
 # AI Fullstack Template
 
-全栈 Vibe Coding monorepo：共用跨端文档、任务与验证入口，各客户端拥有本端设计，服务依赖和运行进程分开。
+这个仓库提供 Web 应用、业务后端、可选的微信小程序和独立的 AI 服务。两个客户端共用账户接口。AI 服务目前只运行 `echo.v1`，将输入文本原样返回，用于验证任务持久化和故障恢复。业务页面尚未接入 AI，默认不会调用付费模型。
 
-| 目录 | 责任 | 技术基线 |
+| 应用 | 主要职责 | 技术栈 |
 |---|---|---|
-| frontend | 页面、主题、国际化、HTTP 消费者及 Web 设计 | React 18、TypeScript、Vite、pnpm |
-| miniprogram（可选） | 微信页面、原生平台能力、HTTP 消费者及小程序设计 | Taro 4.3、React 18、Webpack 5、独立 pnpm |
-| backend | 身份、业务 API、事务 | FastAPI、SQLAlchemy、Alembic、PostgreSQL、Redis、uv |
-| ai-service | 持久化 Run、workflow、Checkpoint、事件 | FastAPI、LangGraph、PostgreSQL、独立 Worker、uv |
-| docs | 需求入口、架构、契约、工程规范与跨端设计约定 | [文档地图](docs/README.md) |
-| manager / openspec | 执行索引与变更任务；模板初始为空 | [交付流程](docs/engineering/workflow/delivery.md) |
+| [Web](frontend/README.md) | 注册、登录、主题、国际化和组件示例 | React、TypeScript、Vite |
+| [微信小程序](miniprogram/README.md)（可选） | 已有账户登录、微信原生能力和组件示例 | Taro、React、Webpack |
+| [业务后端](backend/README.md) | 用户身份、业务 API、事务和凭证撤销 | FastAPI、SQLAlchemy、Alembic、PostgreSQL、Redis |
+| [AI 服务](ai-service/README.md) | 接收和查询 Run，由独立 Worker 执行工作流 | FastAPI、LangGraph、PostgreSQL |
 
-模板提供前后端工程基座；AI 默认只运行 `echo.v1` 确定性 workflow，没有真实模型或付费请求。使用方的产品需求从 [产品入口](docs/product/README.md) 建立，不继承模板维护记录或演示业务 PRD。
+从[文档地图](docs/README.md)查找[产品需求](docs/product/README.md)、[全栈架构](docs/architecture/README.md)、[接口契约](docs/contracts/README.md)和各端工程规范。复制模板后，由使用方建立业务需求和交付计划。
 
-## 复制模板后的视觉初始化
+## 本地启动
 
-默认沿用模板设计基线；需要清理或更换视觉体系时，在 Codex 中显式调用项目级 [project-init](.agents/skills/project-init/SKILL.md)。范围与执行规则见 [初始化指南](docs/engineering/frontend/guides/project-bootstrap.md#复制模板后的视觉初始化)，不自动同步上游代码。
+需要 Docker Engine 或 Docker Desktop、支持 `--wait` 的 Compose v2、Make 和 Python 3.12。Windows 推荐 WSL2。首次使用可从 [.env.example](.env.example) 创建根目录的 `.env`，已有配置请保留。
 
-调用示例（输入给 Agent，不是 Shell 命令）：
+| 需要运行的服务 | 构建并启动 | 启动后检查 |
+|---|---|---|
+| Web、后端、PostgreSQL 和 Redis | `make up-web` | `make smoke-web` |
+| 上述服务加上 AI API 和 Worker | `make up` | `make smoke` |
 
-```text
-$project-init
-$project-init cleanup，仅清理公共库中获授权移除的 Examples 设计示例和失效预览，保留公共组件、页面代码与现有样式。
-$project-init rebuild，按提供的新视觉方向重建设计体系，保留功能与技术架构。
-```
-
-## 启动全部服务
-
-前置：Docker Engine/Desktop、支持 `--wait` 的 Compose v2、Python 3.12+。Windows 推荐 WSL2；无 make 可直接使用 Docker/Python 命令。
+没有 Make 时，完整环境可直接运行以下命令。
 
 ```bash
-cp .env.example .env
 docker compose up --build -d --wait --wait-timeout 180
 python3 scripts/smoke.py
-docker compose down
 ```
 
-前端 `http://localhost:8080`，后端 `http://localhost:8000/docs`，AI `http://localhost:8001/docs`。端口仅绑定 loopback。**此 Compose 使用开发凭证，不适用于公网生产部署。**
+默认入口为 [Web](http://localhost:8080)、[后端 API](http://localhost:8000/docs)和 [AI API](http://localhost:8001/docs)。[本地 Compose](compose.yml) 使用开发凭证，端口只绑定回环地址。smoke 会写入测试账户，完整检查还会创建 Run，只能在本地开发环境执行。
 
-PostgreSQL 按服务分库分角色；首次新卷创建账户。两个一次性迁移进程完成初始化，API/Worker 不自动改表。`down` 保留数据卷，不要用删卷代替修复迁移。
+首次创建数据卷时，PostgreSQL 初始化脚本为两个服务分别建库和分配角色。Compose 在启动相应服务前运行迁移。`make down` 或 `docker compose down` 停止服务并保留数据卷。迁移失败时先排查对应迁移进程，避免删卷丢失数据。
 
 ## 本地热更新
 
-前置：Node 22、pnpm 10.33.0、Python 3.12、uv、Docker。三端保留独立 lockfile/环境。
+需要 Node 22、pnpm 10.33.0、Python 3.12、uv 和 Docker。先停止占用相同端口的容器。首次开发时，分别从 [Web](frontend/.env.example)、[后端](backend/.env.example)和 [AI 服务](ai-service/.env.example)的示例创建各目录的 `.env`。服务密钥只配置在服务端。
 
 ```bash
-cp frontend/.env.example frontend/.env
-cp backend/.env.example backend/.env
-cp ai-service/.env.example ai-service/.env
 make install
 make infra
 make migrate
-# 分别在四个终端执行：
-make dev-frontend
-make dev-backend
-make dev-ai
-make worker
 ```
 
-Vite 位于 5173，通过代理访问后端。AI 凭证不进入 VITE 变量。详见 [前端](frontend/README.md)、[后端](backend/README.md)、[AI](ai-service/README.md)。
-
-## 交付与验证
-
-先读 [AGENTS.md](AGENTS.md)；项目阶段关系见 [交付流程](docs/engineering/workflow/delivery.md)，Skill 版本、安装与检查见 [工具入口](docs/engineering/workflow/tooling.md)。端专属设计稿和规范分别见 [Web 设计](frontend/design/README.md) 与 [小程序设计](miniprogram/design/README.md)，共同交接接口见 [设计交付约定](docs/design/design-handoff.md)。工程规范仍统一在根 `docs/engineering/` 维护。
-
-```bash
-make docs             # 文档导航、内容卫生、任务引用、校验器回归
-make check            # 三端静态检查/测试、文档、OpenAPI 漂移检查
-make contracts        # 接口变化后导出快照并审查 diff
-make up && make smoke # 启动三端、迁移、Worker 后验证 HTTP 行为
-```
-
-CI 使用真实 PostgreSQL 验证 AI 幂等、scope 隔离、Checkpoint 恢复、排他；Compose 验证前端资源/代理、后端认证/Redis 登出、AI API→Worker→结果。`/health` 仅存活，`/ready` 检查依赖及已迁移表。
-
-业务 Run 页面、后端到 AI 的用户鉴权转发、SSE、人工中断、取消、预算/Operation Ledger、Artifact Store、真实模型尚未实现。测试客户端闭环不代表业务页面已接通，详见 [实现与目标](docs/architecture/README.md)。
+分别在独立终端执行 `make dev-frontend` 和 `make dev-backend`。Vite 默认监听 `5173`，通过 `/api` 代理访问后端。需要 AI 服务时，再分别执行 `make dev-ai` 和 `make worker`。
 
 ## 可选微信小程序
 
-[小程序 README](miniprogram/README.md) 维护安装、Watch 编译、开发者工具导入和后端连接；[专项导航](docs/engineering/miniprogram/README.md) 维护 AI 开发入口，[移动 UI](miniprogram/design/ui-spec.md) 与 [移动 Token](miniprogram/design/tokens.md) 在本端独立维护适配规则。小程序与 Web 共用根需求/架构/契约/Plan/OpenSpec，但分别拥有设计资产、UI 实现、依赖与构建。
+小程序单独管理依赖、构建和发布。`make install`、`make up` 和 `make check` 不包含小程序。
 
-默认 `make install / check / up` 不安装或启动小程序。按需使用 `make install-miniprogram / dev-miniprogram / check-miniprogram / build-miniprogram`；微信发布单独授权。当前账户页消费已有用户名密码 API，微信身份交换、上传业务和真机联调不因新增客户端自动完成。
+1. 使用 `make install-miniprogram` 安装依赖，按[后端连接说明](miniprogram/README.md#后端连接)配置服务地址并准备测试账户。
+2. 用 `make dev-miniprogram` 监听编译，按[本地开发说明](miniprogram/README.md#本地开发)导入微信开发者工具。
+3. `make check-miniprogram` 运行本端检查。`make build-miniprogram` 构建并检查产物，上传和提审需另行授权。
 
-## 不需要 AI 的业务
+## 复制模板后的视觉初始化
 
-`make up-web && make smoke-web` 只构建并启动前端、后端及其 PostgreSQL/Redis 依赖，不启动 AI API/Worker。`make up && make smoke` 保留完整三端验证入口。停止均用 `make down`，不删除数据卷。
+默认沿用现有设计。需要清理示例或重建视觉体系时，在 Codex 中显式调用 [`$project-init`](.agents/skills/project-init/SKILL.md)。`cleanup` 和 `rebuild` 的范围见[初始化指南](docs/engineering/frontend/guides/project-bootstrap.md#复制模板后的视觉初始化)。
 
-Agent 工具与权限配置见 [工具入口](docs/engineering/workflow/tooling.md)；模板文档与维护记录的归属见 [文档维护规则](docs/README.md#文档维护规则)。
+设计稿与端内规范分别见 [Web 设计](frontend/design/README.md)和[小程序设计](miniprogram/design/README.md)，共用约定见[设计交接](docs/design/design-handoff.md)。
 
-文档/计划检查使用独立的固定 PyYAML 6.0.3 工具环境（由 `make docs` 调用 uv，首次需联网，后续可复用缓存），不依赖后端虚拟环境；`make architecture` 检查静态导入和事务边界。所有实际版本以各端锁文件为准。
+## 交付与验证
+
+[协作入口](AGENTS.md)说明修改和验证权限。按[交付流程](docs/engineering/workflow/delivery.md)在 Manager 中安排阶段，在 OpenSpec Change 中跟进实施与验证。用户反馈、处理记录和人工验收见[问题清单](repairs/README.md)。
+
+| 命令 | 检查范围 |
+|---|---|
+| `make docs` | 文档导航、正文、问题链接和脚本回归测试，只需 Python 标准库 |
+| `make architecture` | Python 静态导入和事务边界 |
+| `make check` | 前两项、Web、后端和 AI 服务各自的检查，以及 OpenAPI 快照漂移 |
+
+契约有变化时按[生成顺序](docs/contracts/README.md#生成与校验)更新快照和消费者。[仓库 CI](.github/workflows/verify.yml) 另用真实 PostgreSQL 测试 AI 恢复与排他执行，并用 Compose 验证两种启动方式。各项检查的适用范围见[工具入口](docs/engineering/workflow/tooling.md#计划与检查入口)。

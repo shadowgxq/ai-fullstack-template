@@ -1,28 +1,25 @@
-# ADR-0002：Operation Ledger 与 LangGraph Checkpoint 的职责边界
+# ADR-0002 Operation Ledger 与 LangGraph Checkpoint 的职责边界
 
-> 日期：2026-09-16｜状态：proposed
-> 实施/验证证据：尚无。
+> 2026-09-16 · `proposed`
 
-## 背景
+## 问题
 
-模型调用收费且可能出现响应丢失；LangGraph Checkpoint、外部调用与应用数据库不处于同一事务，单靠重试可能造成重复调用或重复计费。
+供应商可能已经处理请求并计费，Worker 却在保存响应前退出。再次进入同一节点时，Checkpoint 只能说明工作流执行到了哪里，无法证明请求是否送达。
 
 ## 决定
 
-Graph State 的持久化与恢复由 LangGraph Checkpointer 管理；外部调用、响应和预算由 Operation Ledger 管理。prepare 阶段先冻结 Operation 并写入 Checkpoint，原始响应持久化后再把 `response_ref` 返回 workflow。恢复时优先复用已保存响应；请求可能已发送但没有响应时保留 `unknown`，不盲目重试。
+LangGraph Checkpointer 负责保存和恢复 Graph State。引入外部调用后，用 Operation Ledger 单独记录操作身份、每次尝试、响应和预算。重启时，依据调用记录判断能否复用响应或安全重试。
 
-## 后果
+如果请求可能已发出，但找不到可靠回执，将该次调用标为 `unknown`，保留预算预留并停止自动重发。提交顺序和恢复条件见[外部请求恢复流程](../agent-runtime-architecture.md#外部请求中断后如何恢复)。
 
-需要维护稳定的 operation identity、短事务，并处理崩溃窗口的状态核对；不能承诺远端 exactly-once，也不能保证供应商不重复计费。进程锁和数据库唯一约束共同保护本地一致性。
+## 取舍
 
-## 未采用的替代方案
+稳定的操作身份、短事务、执行锁和数据库唯一约束能保护本地记录。代价是要核对崩溃前后分别提交的事实，仍无法保证供应商只执行或收费一次。
 
-把 LangGraph Checkpoint 当作完整业务数据库；用 LLM 或 trace 判断是否已执行；所有超时自动重试三次；发现重复后仅删除 Operation Ledger 记录。
+只依赖 Checkpoint、模型判断或 trace 都无法补足缺失的供应商回执。超时一律重试可能重复计费，删除本地记录也无法撤回远端操作。
 
-## 复议触发条件
+## 何时复议
 
-供应商提供可验证的远端幂等键或状态查询能力时，可缩小 `unknown` 窗口，但仍保留原记录。多 Worker 需要另行验证旧执行者隔离。
+供应商支持可验证的幂等键或状态查询时，可据此缩小 `unknown` 的范围，仍需保留原调用记录。引入多个 Worker 前，还要验证失去执行权的旧进程无法继续写入。
 
-## 关联
-
-运行合同见[Agent Runtime 架构](../agent-runtime-architecture.md)。
+[返回决策索引](README.md)

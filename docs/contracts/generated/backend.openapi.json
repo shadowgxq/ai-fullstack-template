@@ -121,6 +121,33 @@
         "title": "CurrentUserResponse",
         "type": "object"
       },
+      "LoginLockedResponse": {
+        "properties": {
+          "code": {
+            "const": 42901,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "null"
+          },
+          "message": {
+            "examples": [
+              "Too many login failures, please try again later"
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "LoginLockedResponse",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -183,6 +210,33 @@
           "access_token"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "UsernameAlreadyExistsResponse": {
+        "properties": {
+          "code": {
+            "const": 40001,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "null"
+          },
+          "message": {
+            "examples": [
+              "Username already exists"
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "UsernameAlreadyExistsResponse",
         "type": "object"
       },
       "ValidationIssue": {
@@ -275,6 +329,16 @@
               }
             },
             "description": "Safe field validation errors"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginLockedResponse"
+                }
+              }
+            },
+            "description": "Too many login failures, please try again later"
           },
           "503": {
             "content": {
@@ -428,6 +492,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsernameAlreadyExistsResponse"
+                }
+              }
+            },
+            "description": "Username already exists"
           },
           "401": {
             "content": {

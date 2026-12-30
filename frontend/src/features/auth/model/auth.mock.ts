@@ -1,5 +1,6 @@
 import { AuthError, type AuthGateway } from './auth.gateway';
 import type { AuthSession, AuthUser } from './auth.types';
+import { validateUsername } from './auth.validation';
 
 const MOCK_LATENCY_MS = 240;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -30,6 +31,11 @@ function assertEmail(email: string): void {
   if (!EMAIL_PATTERN.test(email.trim())) throw new AuthError('INVALID_EMAIL');
 }
 
+function assertUsername(username: string): void {
+  const error = validateUsername(username);
+  if (error) throw new AuthError(error);
+}
+
 export const mockAuthGateway: AuthGateway = {
   async sendEmailCode({ email, scene }) {
     await delay();
@@ -48,25 +54,26 @@ export const mockAuthGateway: AuthGateway = {
   },
   async passwordLogin({ username, password }) {
     await delay();
-    const normalized = username.trim();
-    if (normalized === 'admin' && password === 'admin123') {
+    assertUsername(username);
+    if (username === 'admin' && password === 'admin123') {
       return session(userFromIdentity('admin', true));
     }
-    if (normalized && password === 'Passw0rd123') {
-      return session(userFromIdentity(normalized));
+    if (password === 'Passw0rd123') {
+      return session({ ...userFromIdentity(username), username });
     }
     throw new AuthError('INVALID_CREDENTIALS');
   },
   async register({ username, email, password, code }) {
     await delay();
+    assertUsername(username);
     assertEmail(email);
     if (!CODE_PATTERN.test(code.trim())) throw new AuthError('INVALID_CODE');
     if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
       throw new AuthError('PASSWORD_WEAK');
     }
     if (email.trim().toLowerCase() === 'taken@example.com') throw new AuthError('EMAIL_TAKEN');
-    if (username.trim() === 'admin') throw new AuthError('USERNAME_TAKEN');
-    return session({ ...userFromIdentity(email.trim().toLowerCase()), username: username.trim() });
+    if (username === 'admin') throw new AuthError('USERNAME_TAKEN');
+    return session({ ...userFromIdentity(email.trim().toLowerCase()), username });
   },
   async resetPassword({ email, code, newPassword }) {
     await delay();
